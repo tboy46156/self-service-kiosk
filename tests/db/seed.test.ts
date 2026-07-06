@@ -5,8 +5,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 // Do NOT import src/lib/supabase/admin.ts here — it uses `import "server-only"`.
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
 const anon: SupabaseClient = createClient(url, anonKey, {
+  auth: { persistSession: false },
+});
+const admin: SupabaseClient = createClient(url, serviceRoleKey, {
   auth: { persistSession: false },
 });
 
@@ -39,8 +43,8 @@ describe("demo seed data (Demo Burger)", () => {
   it("has 10 active demo items, including a priced Classic Burger", async () => {
     const { data, error } = await anon
       .from("items")
-      .select("name, price_ore, categories!inner(name, restaurant_id)")
-      .eq("categories.restaurant_id", restaurantId);
+      .select("name, price_ore")
+      .eq("restaurant_id", restaurantId);
     expect(error).toBeNull();
     expect(data).toHaveLength(10);
 
@@ -131,5 +135,28 @@ describe("demo seed data (Demo Burger)", () => {
     }>;
     const large = options.find((o) => o.name.da === "Large");
     expect(large?.price_delta_ore).toBe(500);
+  });
+
+  it("has an inactive (sold-out) item that exists but is hidden from anon", async () => {
+    // Service role bypasses RLS: the inactive item must be seeded.
+    const { data: adminItems, error: adminErr } = await admin
+      .from("items")
+      .select("id, name, active")
+      .eq("restaurant_id", restaurantId)
+      .eq("active", false);
+    expect(adminErr).toBeNull();
+    expect(adminItems!.length).toBeGreaterThanOrEqual(1);
+
+    const soldOut = adminItems!.find((i) => i.name.da === "Trøffel Burger");
+    expect(soldOut).toBeDefined();
+
+    // public_read_items filters on `active`, so anon must NOT see it.
+    const { data: anonItem, error: anonErr } = await anon
+      .from("items")
+      .select("id")
+      .eq("id", soldOut!.id)
+      .maybeSingle();
+    expect(anonErr).toBeNull();
+    expect(anonItem).toBeNull();
   });
 });

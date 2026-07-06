@@ -11,6 +11,7 @@ declare
 
   v_item_classic uuid;
   v_item_bacon_cheese uuid;
+  v_item_truffle uuid;
   v_item_chicken uuid;
   v_item_veggie uuid;
   v_item_fries uuid;
@@ -81,6 +82,17 @@ begin
     '{"da":"Grøntsagsbøf med salat, tomat, løg og syltede agurker.","en":"Vegetable patty with lettuce, tomato, onion and pickles."}'::jsonb,
     6500, 4
   ) returning id into v_item_veggie;
+
+  -- Inactive (sold-out) item: exercises the item-level `active=false` path —
+  -- hidden from the kiosk via public_read_items RLS, but visible to the admin
+  -- dashboard (Stage 4 sold-out toggle) through the service role.
+  insert into items (restaurant_id, category_id, name, description, price_ore, sort_order, active)
+  values (
+    v_restaurant_id, v_cat_burgere,
+    '{"da":"Trøffel Burger","en":"Truffle Burger"}'::jsonb,
+    '{"da":"Sæsonburger med trøffelmayo og ristede svampe. Midlertidigt udsolgt.","en":"Seasonal burger with truffle mayo and roasted mushrooms. Temporarily sold out."}'::jsonb,
+    8900, 5, false
+  ) returning id into v_item_truffle;
 
   -- Items: Sider
   insert into items (restaurant_id, category_id, name, description, price_ore, sort_order)
