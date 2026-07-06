@@ -23,7 +23,8 @@ type MenuFixture = {
   removableIngredientId: string; // default_included, removable, NOT addable_as_extra
   nonRemovableIngredientId: string; // default_included, NOT removable
   extraIngredientId: string; // addable_as_extra, extra_price_ore = 300
-  optionGroupId: string;
+  optionGroupId: string; // required (schema default), single-select
+  defaultOptionId: string; // price_delta_ore = 0, is_default
   optionId: string; // price_delta_ore = 150, not default
   otherItemId: string; // second item, own option group (for cross-item rejection)
   otherOptionId: string;
@@ -150,7 +151,6 @@ async function seedMenu(tag: string): Promise<MenuFixture> {
     .select("id")
     .single();
   if (defOptErr) throw defOptErr;
-  void defaultOption;
 
   const { data: option, error: optErr } = await admin
     .from("options")
@@ -180,6 +180,7 @@ async function seedMenu(tag: string): Promise<MenuFixture> {
     nonRemovableIngredientId: nonRemovableIngredient.id,
     extraIngredientId: extraIngredient.id,
     optionGroupId: group.id,
+    defaultOptionId: defaultOption.id,
     optionId: option.id,
     otherItemId,
     otherOptionId: otherOption.id,
@@ -281,6 +282,7 @@ describe("create_order RPC", () => {
             item_id: fx.itemId,
             quantity: 1,
             removed_ingredient_ids: [fx.removableIngredientId],
+            option_ids: [fx.defaultOptionId], // required group, free default
           },
         ],
       },
@@ -297,10 +299,12 @@ describe("create_order RPC", () => {
       name_snapshot: { da: string };
       price_delta_ore: number;
     }>;
-    expect(mods).toHaveLength(1);
-    expect(mods[0].kind).toBe("remove_ingredient");
-    expect(mods[0].name_snapshot.da).toBe("Salat");
-    expect(mods[0].price_delta_ore).toBe(0);
+    // Two rows: the removal + the (free, required) default option.
+    expect(mods).toHaveLength(2);
+    const removal = mods.find((m) => m.kind === "remove_ingredient");
+    expect(removal).toBeDefined();
+    expect(removal!.name_snapshot.da).toBe("Salat");
+    expect(removal!.price_delta_ore).toBe(0);
   });
 
   it("idempotency: same key twice returns the same order, no duplicate created", async () => {
@@ -309,7 +313,7 @@ describe("create_order RPC", () => {
       restaurant_id: fx.restaurantId,
       order_type: "takeaway",
       idempotency_key: key,
-      lines: [{ item_id: fx.itemId, quantity: 1 }],
+      lines: [{ item_id: fx.itemId, quantity: 1, option_ids: [fx.defaultOptionId] }],
     };
 
     const { data: first, error: firstErr } = await anon.rpc("create_order", { payload });
@@ -337,7 +341,7 @@ describe("create_order RPC", () => {
         restaurant_id: fx2.restaurantId,
         order_type: "takeaway",
         idempotency_key: idKey("numbering-1"),
-        lines: [{ item_id: fx2.itemId, quantity: 1 }],
+        lines: [{ item_id: fx2.itemId, quantity: 1, option_ids: [fx2.defaultOptionId] }],
       },
     });
     expect(firstErr).toBeNull();
@@ -348,7 +352,7 @@ describe("create_order RPC", () => {
         restaurant_id: fx2.restaurantId,
         order_type: "takeaway",
         idempotency_key: idKey("numbering-2"),
-        lines: [{ item_id: fx2.itemId, quantity: 1 }],
+        lines: [{ item_id: fx2.itemId, quantity: 1, option_ids: [fx2.defaultOptionId] }],
       },
     });
     expect(secondErr).toBeNull();
@@ -357,6 +361,80 @@ describe("create_order RPC", () => {
     // fx (the first restaurant) already has orders from earlier tests in this
     // file, so we only assert fx2's own numbering is independent (starts at 1),
     // not that fx and fx2 share the same sequence.
+  });
+
+  it("idempotency race does not burn daily order numbers (next order stays contiguous)", async () => {
+    // Fresh restaurant with a bare item (no option groups) so order numbers
+    // are deterministic: the concurrent batch must produce order #1 and the
+    // follow-up order must be #2 — any counter increment "burned" by a
+    // losing duplicate call would surface as a gap (#3+).
+    const { data: restaurant, error: rErr } = await admin
+      .from("restaurants")
+      .insert({ slug: `orders-race-${runId}`, name: "Orders Race Test", active: true })
+      .select("id")
+      .single();
+    expect(rErr).toBeNull();
+    const { data: category } = await admin
+      .from("categories")
+      .insert({ restaurant_id: restaurant!.id, name: { da: "Kat", en: "Cat" } })
+      .select("id")
+      .single();
+    const { data: item } = await admin
+      .from("items")
+      .insert({
+        restaurant_id: restaurant!.id,
+        category_id: category!.id,
+        name: { da: "Race Ret", en: "Race Dish" },
+        price_ore: 1000,
+      })
+      .select("id")
+      .single();
+
+    try {
+      const payload = {
+        restaurant_id: restaurant!.id,
+        order_type: "takeaway",
+        idempotency_key: idKey("race"),
+        lines: [{ item_id: item!.id, quantity: 1 }],
+      };
+      // Fire the same request 8 times concurrently: some will race past the
+      // fast-path select and hit the unique_violation fallback.
+      const results = await Promise.all(
+        Array.from({ length: 8 }, () => anon.rpc("create_order", { payload }))
+      );
+      for (const r of results) {
+        expect(r.error).toBeNull();
+        expect(r.data.order_id).toBe(results[0].data.order_id);
+        expect(r.data.order_number).toBe(1);
+      }
+
+      const { data: followUp, error: fuErr } = await anon.rpc("create_order", {
+        payload: {
+          restaurant_id: restaurant!.id,
+          order_type: "takeaway",
+          idempotency_key: idKey("race-follow-up"),
+          lines: [{ item_id: item!.id, quantity: 1 }],
+        },
+      });
+      expect(fuErr).toBeNull();
+      expect(followUp.order_number).toBe(2); // no gap: losers must not consume a number
+    } finally {
+      await admin.from("restaurants").delete().eq("id", restaurant!.id);
+    }
+  });
+
+  it("rejects an order that skips a required option group", async () => {
+    const { data, error } = await anon.rpc("create_order", {
+      payload: {
+        restaurant_id: fx.restaurantId,
+        order_type: "takeaway",
+        idempotency_key: idKey("missing-required-option"),
+        lines: [{ item_id: fx.itemId, quantity: 1 }], // no option_ids, but Størrelse is required
+      },
+    });
+    expect(data).toBeNull();
+    expect(error).not.toBeNull();
+    expect(error!.message).toMatch(/missing_required_option/);
   });
 
   it("rejects an inactive item (seeded Trøffel Burger)", async () => {
@@ -404,6 +482,26 @@ describe("create_order RPC", () => {
             item_id: fx.itemId,
             quantity: 1,
             option_ids: [fx.otherOptionId],
+          },
+        ],
+      },
+    });
+    expect(data).toBeNull();
+    expect(error).not.toBeNull();
+    expect(error!.message).toMatch(/invalid_modifier/);
+  });
+
+  it("rejects two options from the same single-select group", async () => {
+    const { data, error } = await anon.rpc("create_order", {
+      payload: {
+        restaurant_id: fx.restaurantId,
+        order_type: "takeaway",
+        idempotency_key: idKey("double-option"),
+        lines: [
+          {
+            item_id: fx.itemId,
+            quantity: 1,
+            option_ids: [fx.defaultOptionId, fx.optionId], // both from Størrelse
           },
         ],
       },
