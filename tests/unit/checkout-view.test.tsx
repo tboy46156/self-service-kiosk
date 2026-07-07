@@ -34,7 +34,12 @@ describe("CheckoutView", () => {
   beforeEach(() => {
     push.mockClear();
     rpc.mockReset();
-    useCartStore.setState({ orderType: "takeaway", lines: [makeLine()] });
+    useCartStore.setState({
+      orderType: "takeaway",
+      lines: [makeLine()],
+      checkoutKey: null,
+      checkoutInFlight: false,
+    });
   });
 
   it("shows a friendly message and no Betal button when the cart is empty", () => {
@@ -162,5 +167,115 @@ describe("CheckoutView", () => {
     expect(url).toContain("orderNumber=42");
     expect(url).toContain("total=13800");
     expect(url).toContain("type=takeaway");
+  });
+
+  // ---------------------------------------------------------------------
+  // Review I1 reproductions: the idempotency key must be scoped to the
+  // CART SESSION (survive unmount/remount), and an in-flight request whose
+  // component has unmounted must never set state, navigate, or touch the
+  // cart. Both scenarios below were traced in task-6-review.md.
+  // ---------------------------------------------------------------------
+
+  it("creates the checkout key in the store when the screen opens (before any tap)", async () => {
+    render(<CheckoutView slug="demo-burger" restaurantId="r1" />);
+
+    await waitFor(() =>
+      expect(useCartStore.getState().checkoutKey).toEqual(expect.any(String))
+    );
+  });
+
+  it("I1(a): remount with the same cart reuses the SAME idempotency key — navigate-away-and-back mid-request cannot mint a second key", async () => {
+    // Request A never resolves inside the first mount's lifetime.
+    let resolveFirst: (value: unknown) => void;
+    rpc.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFirst = resolve;
+      })
+    );
+    rpc.mockResolvedValueOnce({
+      data: { order_id: "o2", order_number: 2, total_ore: 13800, status: "paid" },
+      error: null,
+    });
+    const user = userEvent.setup();
+
+    const { unmount } = render(<CheckoutView slug="demo-burger" restaurantId="r1" />);
+    await user.click(screen.getByRole("button", { name: "Betal" })); // request A, key K
+
+    unmount(); // customer navigated away mid-request (back-nav / URL change)
+
+    // Request A settles while no checkout screen is mounted (orphaned).
+    resolveFirst!({
+      data: { order_id: "o1", order_number: 1, total_ore: 13800, status: "paid" },
+      error: null,
+    });
+    await waitFor(() =>
+      expect(useCartStore.getState().checkoutInFlight).toBe(false)
+    );
+
+    // ...and back to checkout with the SAME cart.
+    render(<CheckoutView slug="demo-burger" restaurantId="r1" />);
+    await user.click(screen.getByRole("button", { name: "Betal" })); // request B
+
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+    const keyA = rpc.mock.calls[0][1].payload.idempotency_key;
+    const keyB = rpc.mock.calls[1][1].payload.idempotency_key;
+    // Same key -> create_order's idempotency short-circuit returns the SAME
+    // order instead of creating a second one (proven at the db level in
+    // tests/db/checkout.test.ts).
+    expect(keyB).toBe(keyA);
+  });
+
+  it("I1(b): an orphaned response resolving after unmount never navigates, never clears the cart, and never sets state — no stale-confirmation hijack", async () => {
+    let resolveRpc: (value: unknown) => void;
+    rpc.mockReturnValue(
+      new Promise((resolve) => {
+        resolveRpc = resolve;
+      })
+    );
+    const user = userEvent.setup();
+
+    const { unmount } = render(<CheckoutView slug="demo-burger" restaurantId="r1" />);
+    await user.click(screen.getByRole("button", { name: "Betal" })); // request in flight
+
+    unmount(); // e.g. idle reset navigated the kiosk back to the start screen
+
+    // The orphaned request now succeeds on the server.
+    resolveRpc!({
+      data: { order_id: "o1", order_number: 9, total_ore: 13800, status: "paid" },
+      error: null,
+    });
+    // The finally-block must still clear the in-flight flag (store, not React
+    // state) so idle reset is never deferred forever...
+    await waitFor(() =>
+      expect(useCartStore.getState().checkoutInFlight).toBe(false)
+    );
+
+    // ...but the continuation must be fully inert: no navigation to a stale
+    // confirmation, and the cart (the NEXT customer's, potentially) untouched.
+    expect(push).not.toHaveBeenCalled();
+    expect(useCartStore.getState().lines).toHaveLength(1);
+  });
+
+  it("marks checkoutInFlight in the store while the request is pending (so idle reset can defer)", async () => {
+    let resolveRpc: (value: unknown) => void;
+    rpc.mockReturnValue(
+      new Promise((resolve) => {
+        resolveRpc = resolve;
+      })
+    );
+    const user = userEvent.setup();
+    render(<CheckoutView slug="demo-burger" restaurantId="r1" />);
+
+    expect(useCartStore.getState().checkoutInFlight).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Betal" }));
+    expect(useCartStore.getState().checkoutInFlight).toBe(true);
+
+    resolveRpc!({
+      data: { order_id: "o1", order_number: 1, total_ore: 13800, status: "paid" },
+      error: null,
+    });
+    await waitFor(() =>
+      expect(useCartStore.getState().checkoutInFlight).toBe(false)
+    );
   });
 });

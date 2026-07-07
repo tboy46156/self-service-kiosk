@@ -19,7 +19,12 @@ function makeLine(overrides: Partial<CartLine> = {}): CartLine {
 
 describe("useCartStore", () => {
   beforeEach(() => {
-    useCartStore.setState({ orderType: null, lines: [] });
+    useCartStore.setState({
+      orderType: null,
+      lines: [],
+      checkoutKey: null,
+      checkoutInFlight: false,
+    });
   });
 
   it("starts empty with no order type chosen", () => {
@@ -92,5 +97,42 @@ describe("useCartStore", () => {
     useCartStore.getState().clear();
 
     expect(useCartStore.getState()).toMatchObject({ orderType: null, lines: [] });
+  });
+
+  // The checkout idempotency key is scoped to the CART SESSION (held here in
+  // the store), not to any component instance — so navigating away from the
+  // checkout screen mid-request and back can never mint a second key for the
+  // same cart (review I1).
+  it("ensureCheckoutKey creates a key once and returns the SAME key on every later call", () => {
+    const first = useCartStore.getState().ensureCheckoutKey();
+    const second = useCartStore.getState().ensureCheckoutKey();
+    const third = useCartStore.getState().ensureCheckoutKey();
+
+    expect(typeof first).toBe("string");
+    expect(first.length).toBeGreaterThan(0);
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+    expect(useCartStore.getState().checkoutKey).toBe(first);
+  });
+
+  it("clear resets the checkout key — the next cart session gets a fresh key", () => {
+    const first = useCartStore.getState().ensureCheckoutKey();
+    useCartStore.getState().clear();
+
+    expect(useCartStore.getState().checkoutKey).toBeNull();
+    const next = useCartStore.getState().ensureCheckoutKey();
+    expect(next).not.toBe(first);
+  });
+
+  it("setCheckoutInFlight toggles the in-flight flag, and clear resets it", () => {
+    useCartStore.getState().setCheckoutInFlight(true);
+    expect(useCartStore.getState().checkoutInFlight).toBe(true);
+
+    useCartStore.getState().setCheckoutInFlight(false);
+    expect(useCartStore.getState().checkoutInFlight).toBe(false);
+
+    useCartStore.getState().setCheckoutInFlight(true);
+    useCartStore.getState().clear();
+    expect(useCartStore.getState().checkoutInFlight).toBe(false);
   });
 });

@@ -32,7 +32,15 @@ export function useIdleReset(onIdle: () => void, timeoutMs: number): void {
 
     function reset() {
       clearTimeout(timer);
-      timer = setTimeout(() => onIdleRef.current(), timeoutMs);
+      timer = setTimeout(() => {
+        onIdleRef.current();
+        // Re-arm: if onIdle chose to defer (e.g. a create_order request was
+        // in flight — see IdleResetController), the reset is retried after
+        // another full timeout instead of never firing again until the next
+        // touch. A completed reset navigates away/unmounts, so the re-armed
+        // timer is cleaned up by this effect's teardown in that case.
+        reset();
+      }, timeoutMs);
     }
 
     reset();

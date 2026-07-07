@@ -30,6 +30,8 @@ describe("IdleResetController", () => {
           modifierSummaryDa: "",
         },
       ],
+      checkoutKey: null,
+      checkoutInFlight: false,
     });
   });
 
@@ -69,5 +71,26 @@ describe("IdleResetController", () => {
     window.dispatchEvent(new Event("pointerdown"));
     vi.advanceTimersByTime(59_000);
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("defers the idle reset while a checkout request is in flight, then resets on a later idle period", () => {
+    // Policy (review I1 / brief invariant): never yank the kiosk away from a
+    // customer whose payment request is still being processed — the reset is
+    // skipped while checkoutInFlight is set and retried by the re-armed
+    // timer once the request has settled.
+    pathname = "/kiosk/demo-burger/betaling";
+    useCartStore.setState({ checkoutInFlight: true });
+    render(<IdleResetController slug="demo-burger" />);
+
+    vi.advanceTimersByTime(60_000);
+    expect(push).not.toHaveBeenCalled();
+    expect(useCartStore.getState().lines).toHaveLength(1); // cart untouched
+
+    // The request settles; the customer walks away without touching anything.
+    useCartStore.setState({ checkoutInFlight: false });
+
+    vi.advanceTimersByTime(60_000); // the re-armed timer fires again
+    expect(push).toHaveBeenCalledWith("/kiosk/demo-burger");
+    expect(useCartStore.getState().lines).toEqual([]);
   });
 });

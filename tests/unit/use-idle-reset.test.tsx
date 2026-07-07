@@ -80,4 +80,18 @@ describe("useIdleReset", () => {
     vi.advanceTimersByTime(14000);
     expect(onIdle).toHaveBeenCalledTimes(1);
   });
+
+  it("re-arms after firing: fires again after another full timeout of continued silence", () => {
+    // Needed so a DEFERRED idle reset (e.g. while a create_order request is
+    // in flight — see IdleResetController) gets retried instead of never
+    // firing again until the next touch.
+    const onIdle = vi.fn();
+    renderHook(() => useIdleReset(onIdle, 1000));
+
+    vi.advanceTimersByTime(1000);
+    expect(onIdle).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(1000);
+    expect(onIdle).toHaveBeenCalledTimes(2);
+  });
 });

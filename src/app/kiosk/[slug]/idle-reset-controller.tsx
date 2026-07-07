@@ -30,6 +30,14 @@ export function IdleResetController({ slug }: IdleResetControllerProps) {
     : IDLE_RESET_DEFAULT_MS;
 
   useIdleReset(() => {
+    // Policy: DEFER the idle reset while a create_order request is in
+    // flight — never yank the kiosk away from a customer whose payment is
+    // still being processed. The timer re-arms after firing (see
+    // useIdleReset), so a deferred reset is retried one timeout later; the
+    // in-flight flag is always cleared when the request settles (including
+    // after the checkout screen unmounted), so this cannot defer forever
+    // short of a request that literally never settles.
+    if (useCartStore.getState().checkoutInFlight) return;
     clear();
     router.push(`/kiosk/${slug}`);
   }, timeoutMs);
