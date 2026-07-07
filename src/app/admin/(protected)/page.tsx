@@ -1,14 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useAdminRestaurant } from "../admin-restaurant-context";
 import { LogoutButton } from "../logout-button";
 
-// Admin home: restaurant name + placeholder nav for Menu / Ordrer / Enheder
-// / Indstillinger (Task 8 brief — Menu CRUD is Task 9, orders/pairing/
-// settings is Task 10; both stay disabled buttons rather than real routes
-// until those tasks land, so there is nothing half-built to 404 into).
+// Admin home: restaurant name + nav for Menu / Ordrer / Enheder /
+// Indstillinger. Menu (Task 9) is now a real route; Ordrer/Enheder/
+// Indstillinger (Task 10) stay disabled placeholder buttons rather than
+// half-built routes until that task lands.
 const STUB_NAV = [
-  { label: "Menu", hint: "Menukort (kommer snart)" },
   { label: "Ordrer", hint: "Ordrehistorik (kommer snart)" },
   { label: "Enheder", hint: "Enhedsparring (kommer snart)" },
   { label: "Indstillinger", hint: "Restaurantindstillinger (kommer snart)" },
@@ -25,6 +25,13 @@ export default function AdminHomePage() {
       </div>
 
       <nav className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <Link
+          href="/admin/menu"
+          className="flex flex-col items-center gap-1 rounded-xl border border-zinc-200 px-4 py-6 text-center hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
+        >
+          <span className="font-semibold">Menu</span>
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">Menukort</span>
+        </Link>
         {STUB_NAV.map((item) => (
           <button
             key={item.label}

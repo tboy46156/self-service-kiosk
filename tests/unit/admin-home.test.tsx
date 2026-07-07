@@ -22,14 +22,25 @@ describe("AdminHomePage", () => {
     expect(screen.getByText("Demo Burger")).toBeInTheDocument();
   });
 
-  it("shows placeholder nav for Menu / Ordrer / Enheder / Indstillinger, all disabled (Task 9/10 not built yet)", () => {
+  it("links Menu to /admin/menu (Task 9 built)", () => {
     render(
       <AdminRestaurantProvider value={{ restaurantId: "r1", restaurantName: "Demo Burger", role: "owner" }}>
         <AdminHomePage />
       </AdminRestaurantProvider>
     );
 
-    for (const label of ["Menu", "Ordrer", "Enheder", "Indstillinger"]) {
+    const link = screen.getByRole("link", { name: /Menu/i });
+    expect(link).toHaveAttribute("href", "/admin/menu");
+  });
+
+  it("shows placeholder nav for Ordrer / Enheder / Indstillinger, all disabled (Task 10 not built yet)", () => {
+    render(
+      <AdminRestaurantProvider value={{ restaurantId: "r1", restaurantName: "Demo Burger", role: "owner" }}>
+        <AdminHomePage />
+      </AdminRestaurantProvider>
+    );
+
+    for (const label of ["Ordrer", "Enheder", "Indstillinger"]) {
       const button = screen.getByRole("button", { name: new RegExp(label, "i") });
       expect(button).toBeDisabled();
     }
