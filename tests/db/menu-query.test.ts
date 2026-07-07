@@ -61,7 +61,7 @@ describe("menu query layer against the seeded Demo Burger restaurant", () => {
       .flatMap((c) => c.items)
       .find((i) => i.nameDa === "Classic Burger")!;
 
-    const detail = await getItemDetail(anon, classic.id);
+    const detail = await getItemDetail(anon, restaurant!.id, classic.id);
 
     expect(detail).not.toBeNull();
     expect(detail?.priceOre).toBe(6900);
@@ -94,17 +94,75 @@ describe("menu query layer against the seeded Demo Burger restaurant", () => {
   it("getItemDetail returns null for the inactive Trøffel Burger, even though the row exists", async () => {
     const { data: truffle, error } = await admin
       .from("items")
-      .select("id")
+      .select("id, restaurant_id")
       .eq("name->>da", "Trøffel Burger")
       .single();
     expect(error).toBeNull();
 
-    expect(await getItemDetail(anon, truffle!.id)).toBeNull();
+    expect(
+      await getItemDetail(anon, truffle!.restaurant_id, truffle!.id)
+    ).toBeNull();
   });
 
   it("getItemDetail returns null for a nonexistent item id", async () => {
+    const restaurant = await getRestaurantBySlug(anon, "demo-burger");
     expect(
-      await getItemDetail(anon, "00000000-0000-0000-0000-000000000000")
+      await getItemDetail(
+        anon,
+        restaurant!.id,
+        "00000000-0000-0000-0000-000000000000"
+      )
     ).toBeNull();
+  });
+
+  it("getItemDetail never resolves another restaurant's item (tenant scoping)", async () => {
+    // Second minimal restaurant fixture, self-cleaning (same pattern as
+    // tests/db/menu-rls.test.ts): a valid, active, public-readable item that
+    // simply belongs to a DIFFERENT restaurant than Demo Burger.
+    const runId = Date.now().toString(36);
+    const otherSlug = `tenant-scope-${runId}`;
+
+    const { data: other, error: rErr } = await admin
+      .from("restaurants")
+      .insert({ slug: otherSlug, name: "Other Restaurant", active: true })
+      .select("id")
+      .single();
+    expect(rErr).toBeNull();
+
+    try {
+      const { data: otherCat, error: cErr } = await admin
+        .from("categories")
+        .insert({ restaurant_id: other!.id, name: { da: "Andet", en: "Other" } })
+        .select("id")
+        .single();
+      expect(cErr).toBeNull();
+
+      const { data: otherItem, error: iErr } = await admin
+        .from("items")
+        .insert({
+          restaurant_id: other!.id,
+          category_id: otherCat!.id,
+          name: { da: "Fremmed Ret", en: "Foreign Dish" },
+          price_ore: 12300,
+        })
+        .select("id")
+        .single();
+      expect(iErr).toBeNull();
+
+      const demo = await getRestaurantBySlug(anon, "demo-burger");
+
+      // Demo Burger's kiosk must NOT resolve the other restaurant's item...
+      expect(await getItemDetail(anon, demo!.id, otherItem!.id)).toBeNull();
+      // ...while the other restaurant's own kiosk resolves it fine.
+      const own = await getItemDetail(anon, other!.id, otherItem!.id);
+      expect(own?.nameDa).toBe("Fremmed Ret");
+      // And the other kiosk equally can't resolve a Demo Burger item.
+      const demoCategories = await getMenuCategories(anon, demo!.id);
+      const demoItem = demoCategories[0].items[0];
+      expect(await getItemDetail(anon, other!.id, demoItem.id)).toBeNull();
+    } finally {
+      // Cascade-deletes the category and item created above.
+      await admin.from("restaurants").delete().eq("slug", otherSlug);
+    }
   });
 });

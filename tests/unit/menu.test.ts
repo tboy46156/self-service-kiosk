@@ -6,12 +6,20 @@ import { getItemDetail, getMenuCategories, getRestaurantBySlug } from "@/lib/men
  * Minimal fake of the Supabase query-builder chain: every chain method
  * (select/eq/order/maybeSingle) returns the same thenable object, mirroring
  * how PostgrestFilterBuilder resolves to `{ data, error }` when awaited —
- * regardless of how many filters were chained before it.
+ * regardless of how many filters were chained before it. An optional
+ * `eqCalls` array records every `.eq(column, value)` so tests can assert
+ * which filters a query applied (the fake itself never filters `data`).
  */
-function fakeTable(result: { data: unknown; error: unknown }) {
+function fakeTable(
+  result: { data: unknown; error: unknown },
+  eqCalls?: [string, unknown][]
+) {
   const chain: Record<string, unknown> = {
     select: () => chain,
-    eq: () => chain,
+    eq: (column: string, value: unknown) => {
+      eqCalls?.push([column, value]);
+      return chain;
+    },
     order: () => chain,
     maybeSingle: () => Promise.resolve(result),
     then: (resolve: (value: typeof result) => unknown) =>
@@ -195,7 +203,7 @@ describe("getItemDetail", () => {
       }),
     });
 
-    const detail = await getItemDetail(client, "item-classic");
+    const detail = await getItemDetail(client, "r1", "item-classic");
 
     expect(detail).not.toBeNull();
     expect(detail?.nameDa).toBe("Classic Burger");
@@ -239,7 +247,7 @@ describe("getItemDetail", () => {
       option_groups: fakeTable({ data: [], error: null }),
     });
 
-    expect(await getItemDetail(client, "item-truffle")).toBeNull();
+    expect(await getItemDetail(client, "r1", "item-truffle")).toBeNull();
   });
 
   it("returns null when the item does not exist", async () => {
@@ -249,6 +257,36 @@ describe("getItemDetail", () => {
       option_groups: fakeTable({ data: [], error: null }),
     });
 
-    expect(await getItemDetail(client, "missing")).toBeNull();
+    expect(await getItemDetail(client, "r1", "missing")).toBeNull();
+  });
+
+  it("scopes the item query to the given restaurant (tenant scoping)", async () => {
+    const eqCalls: [string, unknown][] = [];
+    const client = fakeClient({
+      items: fakeTable(
+        {
+          data: {
+            id: "item-classic",
+            name: { da: "Classic Burger" },
+            description: {},
+            price_ore: 6900,
+            image_url: null,
+            active: true,
+          },
+          error: null,
+        },
+        eqCalls
+      ),
+      item_ingredients: fakeTable({ data: [], error: null }),
+      option_groups: fakeTable({ data: [], error: null }),
+    });
+
+    await getItemDetail(client, "r1", "item-classic");
+
+    // The items query must filter by BOTH the item id and the restaurant id;
+    // an item belonging to another restaurant must never resolve, no matter
+    // how valid its id is (the db-integration test proves the live behavior).
+    expect(eqCalls).toContainEqual(["id", "item-classic"]);
+    expect(eqCalls).toContainEqual(["restaurant_id", "r1"]);
   });
 });

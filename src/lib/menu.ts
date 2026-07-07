@@ -139,12 +139,18 @@ export async function getMenuCategories(
 
 export async function getItemDetail(
   client: SupabaseClient,
+  restaurantId: string,
   itemId: string
 ): Promise<ItemDetail | null> {
+  // Tenant scoping: filter by restaurant_id as well as item id, so one
+  // restaurant's kiosk can never render (or add to cart) another
+  // restaurant's item, no matter how valid the item id is. RLS alone does
+  // not prevent this — every active restaurant's menu is public-read.
   const { data: item, error: itemError } = await client
     .from("items")
     .select("id, name, description, price_ore, image_url, active")
     .eq("id", itemId)
+    .eq("restaurant_id", restaurantId)
     .maybeSingle();
 
   if (itemError || !item || !item.active) return null;
