@@ -8,6 +8,10 @@ import type { Cart, CartLine } from "./cart";
 export type CartStore = Cart & {
   setOrderType: (orderType: Cart["orderType"]) => void;
   addLine: (line: CartLine) => void;
+  removeLine: (lineId: string) => void;
+  updateQuantity: (lineId: string, quantity: number) => void;
+  /** Full reset (order type + all lines) — used by idle-reset and "Ny bestilling". */
+  clear: () => void;
 };
 
 export const useCartStore = create<CartStore>((set) => ({
@@ -15,4 +19,17 @@ export const useCartStore = create<CartStore>((set) => ({
   lines: [],
   setOrderType: (orderType) => set({ orderType }),
   addLine: (line) => set((state) => ({ lines: [...state.lines, line] })),
+  removeLine: (lineId) =>
+    set((state) => ({
+      lines: state.lines.filter((line) => line.lineId !== lineId),
+    })),
+  updateQuantity: (lineId, quantity) =>
+    set((state) => ({
+      lines: state.lines.map((line) =>
+        line.lineId === lineId
+          ? { ...line, quantity: Math.max(1, quantity) }
+          : line
+      ),
+    })),
+  clear: () => set({ orderType: null, lines: [] }),
 }));

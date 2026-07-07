@@ -72,7 +72,7 @@ describe("demo seed data (Demo Burger)", () => {
       .eq("name->>da", "Classic Burger")
       .single();
 
-    const links = items!.item_ingredients as Array<{
+    const links = items!.item_ingredients as unknown as Array<{
       default_included: boolean;
       removable: boolean;
       addable_as_extra: boolean;

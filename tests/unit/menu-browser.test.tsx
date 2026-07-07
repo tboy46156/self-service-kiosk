@@ -80,8 +80,20 @@ describe("MenuBrowser", () => {
     expect(within(screen.getByTestId("cart-badge")).getByText(/2/)).toBeInTheDocument();
   });
 
-  it("renders no items when there are no categories at all", () => {
+  it("links the cart badge to the basket screen for this restaurant", () => {
+    render(<MenuBrowser slug="demo-burger" categories={categories} />);
+
+    expect(screen.getByTestId("cart-badge")).toHaveAttribute(
+      "href",
+      "/kiosk/demo-burger/kurv"
+    );
+  });
+
+  it("renders no item links when there are no categories at all", () => {
     render(<MenuBrowser slug="demo-burger" categories={[]} />);
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    // The cart badge is itself a link (to the basket) — only it should remain.
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("data-testid", "cart-badge");
   });
 });

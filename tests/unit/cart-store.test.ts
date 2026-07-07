@@ -42,4 +42,55 @@ describe("useCartStore", () => {
 
     expect(useCartStore.getState().lines).toEqual([first, second]);
   });
+
+  it("removeLine drops only the matching line", () => {
+    const first = makeLine({ lineId: "line-1" });
+    const second = makeLine({ lineId: "line-2", nameDa: "Cola" });
+    useCartStore.setState({ orderType: "dine_in", lines: [first, second] });
+
+    useCartStore.getState().removeLine("line-1");
+
+    expect(useCartStore.getState().lines).toEqual([second]);
+  });
+
+  it("removeLine is a no-op when the lineId doesn't exist", () => {
+    const first = makeLine({ lineId: "line-1" });
+    useCartStore.setState({ orderType: "dine_in", lines: [first] });
+
+    useCartStore.getState().removeLine("does-not-exist");
+
+    expect(useCartStore.getState().lines).toEqual([first]);
+  });
+
+  it("updateQuantity changes only the matching line's quantity", () => {
+    const first = makeLine({ lineId: "line-1", quantity: 1 });
+    const second = makeLine({ lineId: "line-2", nameDa: "Cola", quantity: 2 });
+    useCartStore.setState({ orderType: "dine_in", lines: [first, second] });
+
+    useCartStore.getState().updateQuantity("line-1", 3);
+
+    expect(useCartStore.getState().lines).toEqual([
+      { ...first, quantity: 3 },
+      second,
+    ]);
+  });
+
+  it("updateQuantity clamps at a minimum of 1", () => {
+    const first = makeLine({ lineId: "line-1", quantity: 1 });
+    useCartStore.setState({ orderType: "dine_in", lines: [first] });
+
+    useCartStore.getState().updateQuantity("line-1", 0);
+    expect(useCartStore.getState().lines[0].quantity).toBe(1);
+
+    useCartStore.getState().updateQuantity("line-1", -5);
+    expect(useCartStore.getState().lines[0].quantity).toBe(1);
+  });
+
+  it("clear resets orderType and lines", () => {
+    useCartStore.setState({ orderType: "takeaway", lines: [makeLine()] });
+
+    useCartStore.getState().clear();
+
+    expect(useCartStore.getState()).toMatchObject({ orderType: null, lines: [] });
+  });
 });
