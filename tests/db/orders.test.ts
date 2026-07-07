@@ -566,7 +566,7 @@ describe("create_order RPC", () => {
   });
 });
 
-describe("security: no direct table access for anon", () => {
+describe("security: anon cannot write orders directly", () => {
   it("anon cannot insert into orders", async () => {
     const { data, error } = await anon
       .from("orders")
@@ -606,12 +606,48 @@ describe("security: no direct table access for anon", () => {
     expect(error!.code).toBe("42501");
   });
 
-  it("anon cannot select orders directly", async () => {
+  it("anon can select orders directly, but only within Task 7's RLS scope", async () => {
+    // Superseded by Task 7 (KDS realtime board): anon now has a real SELECT
+    // grant + a narrow RLS policy (today's non-completed orders, any
+    // restaurant — documented v1 tradeoff), so this table is no longer
+    // completely closed to anon reads the way order_daily_counters still is.
+    // The full RLS-scope matrix (today/non-completed/cross-restaurant/
+    // completed-hides-again) is covered by tests/db/kds.test.ts; this test
+    // just pins that the old "zero access" behavior is gone on purpose.
     const { data, error } = await anon.from("orders").select("id").eq("restaurant_id", fx.restaurantId);
-    // No grant at all for anon -> PostgREST returns a permission error, not
-    // just an empty (RLS-filtered) result set.
-    expect(data).toBeNull();
-    expect(error).not.toBeNull();
-    expect(error!.code).toBe("42501");
+    expect(error).toBeNull();
+    expect(data).not.toBeNull();
+  });
+
+  it("anon still cannot update or delete orders directly (writes only via the RPCs)", async () => {
+    const { data: existingOrder } = await admin
+      .from("orders")
+      .select("id, status")
+      .eq("restaurant_id", fx.restaurantId)
+      .limit(1)
+      .single();
+
+    // Task 7 only granted SELECT to anon on orders — no UPDATE/DELETE grant
+    // was added, so both fail at the grant level (42501), same as before.
+    const { error: updateErr } = await anon
+      .from("orders")
+      .update({ status: "completed" })
+      .eq("id", existingOrder!.id);
+    expect(updateErr).not.toBeNull();
+    expect(updateErr!.code).toBe("42501");
+
+    const { data: unchanged } = await admin
+      .from("orders")
+      .select("status")
+      .eq("id", existingOrder!.id)
+      .single();
+    expect(unchanged!.status).toBe(existingOrder!.status);
+
+    const { error: deleteErr } = await anon.from("orders").delete().eq("id", existingOrder!.id);
+    expect(deleteErr).not.toBeNull();
+    expect(deleteErr!.code).toBe("42501");
+
+    const { data: stillThere } = await admin.from("orders").select("id").eq("id", existingOrder!.id).maybeSingle();
+    expect(stillThere).not.toBeNull();
   });
 });
