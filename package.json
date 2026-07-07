@@ -8,9 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run --project unit --project component",
-    "test:db": "vitest run --project db"
+    "test:db": "vitest run --project db",
+    "seed:admin": "tsx scripts/seed-admin-user.ts"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.110.0",
     "jose": "^6.2.3",
     "next": "16.2.10",
@@ -37,6 +39,7 @@
     "eslint-config-next": "16.2.10",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4",
+    "tsx": "^4.23.0",
     "typescript": "^5",
     "vitest": "^4.1.9"
   }
