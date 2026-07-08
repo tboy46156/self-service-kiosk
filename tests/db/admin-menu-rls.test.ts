@@ -471,12 +471,39 @@ describe("no new anon read/write surface on restaurants", () => {
     expectRlsDenied(deleted);
   });
 
-  it("member A (authenticated) still cannot write restaurants — no policy grants it", async () => {
+  it("member A (authenticated) still cannot insert or delete restaurants — no such policy exists", async () => {
+    const inserted = await clientA
+      .from("restaurants")
+      .insert({ slug: `member-a-hacked-${runId}`, name: "Hacked" })
+      .select();
+    expectRlsDenied(inserted);
+
+    const deleted = await clientA.from("restaurants").delete().eq("id", restaurantAId).select();
+    expectRlsDenied(deleted);
+  });
+
+  // Superseded by Task 10 (migration 20260708090000_owner_restaurant_settings_write.sql):
+  // an owner CAN now update their own restaurant's name/settings — this
+  // fixture's clientA is signed in as restaurant A's owner. See
+  // tests/db/admin-settings-rls.test.ts for the full owner/staff/
+  // cross-tenant/column-scope matrix; this is just a regression pin that
+  // Task 9's write-access migration didn't accidentally grant anything wider.
+  it("member A (owner) CAN update restaurant A's name (Task 10), but restaurant B remains out of reach", async () => {
     const updated = await clientA
       .from("restaurants")
-      .update({ name: "Renamed" })
+      .update({ name: "Renamed by owner A" })
       .eq("id", restaurantAId)
+      .select("name")
+      .single();
+    expect(updated.error).toBeNull();
+    expect(updated.data!.name).toBe("Renamed by owner A");
+
+    const crossTenant = await clientA
+      .from("restaurants")
+      .update({ name: "Hacked B" })
+      .eq("id", restaurantBId)
       .select();
-    expectRlsDenied(updated);
+    expect(crossTenant.error).toBeNull();
+    expect(crossTenant.data).toEqual([]);
   });
 });

@@ -42,7 +42,7 @@ describe("getRestaurantBySlug", () => {
   it("maps an active restaurant row to the Restaurant shape", async () => {
     const client = fakeClient({
       restaurants: fakeTable({
-        data: { id: "r1", slug: "demo-burger", name: "Demo Burger", active: true },
+        data: { id: "r1", slug: "demo-burger", name: "Demo Burger", active: true, settings: {} },
         error: null,
       }),
     });
@@ -54,7 +54,27 @@ describe("getRestaurantBySlug", () => {
       slug: "demo-burger",
       nameDa: "Demo Burger",
       active: true,
+      welcomeText: "",
     });
+  });
+
+  it("surfaces settings.welcome_text as welcomeText", async () => {
+    const client = fakeClient({
+      restaurants: fakeTable({
+        data: {
+          id: "r1",
+          slug: "demo-burger",
+          name: "Demo Burger",
+          active: true,
+          settings: { welcome_text: "Velkommen til Demo Burger!" },
+        },
+        error: null,
+      }),
+    });
+
+    const restaurant = await getRestaurantBySlug(client, "demo-burger");
+
+    expect(restaurant?.welcomeText).toBe("Velkommen til Demo Burger!");
   });
 
   it("returns null when no restaurant is found", async () => {

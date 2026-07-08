@@ -8,12 +8,17 @@
 // already restrict rows to active restaurants/categories/items — the explicit
 // `active` filters/checks below are defense in depth, not the only guard.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readWelcomeText } from "./admin-settings";
 
 export type Restaurant = {
   id: string;
   slug: string;
   nameDa: string;
   active: boolean;
+  /** From `settings.welcome_text` (Task 10's admin settings page) — empty
+   * string when unset, never null, so the kiosk start screen can render it
+   * unconditionally without extra null-checks. */
+  welcomeText: string;
 };
 
 export type MenuItemSummary = {
@@ -79,7 +84,7 @@ export async function getRestaurantBySlug(
 ): Promise<Restaurant | null> {
   const { data, error } = await client
     .from("restaurants")
-    .select("id, slug, name, active")
+    .select("id, slug, name, active, settings")
     .eq("slug", slug)
     .eq("active", true)
     .maybeSingle();
@@ -91,6 +96,7 @@ export async function getRestaurantBySlug(
     slug: data.slug,
     nameDa: data.name,
     active: data.active,
+    welcomeText: readWelcomeText(data.settings),
   };
 }
 

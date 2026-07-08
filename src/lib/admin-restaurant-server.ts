@@ -44,5 +44,10 @@ export async function requireAdminRestaurant() {
     supabase,
     restaurantId: access.membership.restaurantId,
     restaurantName: access.membership.restaurantName,
+    // Task 10: the settings page needs to know owner-vs-staff to render a
+    // read-only view for staff (the settings UPDATE policy is owner-only —
+    // see migration 20260708090000). Other callers (menu actions/pages)
+    // simply don't destructure this field.
+    role: access.membership.role,
   };
 }

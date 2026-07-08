@@ -5,14 +5,15 @@ import { useAdminRestaurant } from "../admin-restaurant-context";
 import { LogoutButton } from "../logout-button";
 
 // Admin home: restaurant name + nav for Menu / Ordrer / Enheder /
-// Indstillinger. Menu (Task 9) is now a real route; Ordrer/Enheder/
-// Indstillinger (Task 10) stay disabled placeholder buttons rather than
-// half-built routes until that task lands.
-const STUB_NAV = [
-  { label: "Ordrer", hint: "Ordrehistorik (kommer snart)" },
-  { label: "Enheder", hint: "Enhedsparring (kommer snart)" },
-  { label: "Indstillinger", hint: "Restaurantindstillinger (kommer snart)" },
+// Indstillinger. Menu (Task 9), Ordrer + Indstillinger (Task 10) are now
+// real routes; Enheder (device pairing, Task 11) stays a disabled
+// placeholder button rather than a half-built route.
+const REAL_NAV = [
+  { label: "Ordrer", href: "/admin/ordrer", hint: "Ordrehistorik" },
+  { label: "Indstillinger", href: "/admin/settings", hint: "Restaurantindstillinger" },
 ] as const;
+
+const STUB_NAV = [{ label: "Enheder", hint: "Enhedsparring (kommer snart)" }] as const;
 
 export default function AdminHomePage() {
   const restaurant = useAdminRestaurant();
@@ -32,6 +33,16 @@ export default function AdminHomePage() {
           <span className="font-semibold">Menu</span>
           <span className="text-xs text-zinc-500 dark:text-zinc-400">Menukort</span>
         </Link>
+        {REAL_NAV.map((item) => (
+          <Link
+            key={item.label}
+            href={item.href}
+            className="flex flex-col items-center gap-1 rounded-xl border border-zinc-200 px-4 py-6 text-center hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
+          >
+            <span className="font-semibold">{item.label}</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">{item.hint}</span>
+          </Link>
+        ))}
         {STUB_NAV.map((item) => (
           <button
             key={item.label}

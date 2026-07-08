@@ -33,17 +33,25 @@ describe("AdminHomePage", () => {
     expect(link).toHaveAttribute("href", "/admin/menu");
   });
 
-  it("shows placeholder nav for Ordrer / Enheder / Indstillinger, all disabled (Task 10 not built yet)", () => {
+  it("links Ordrer and Indstillinger to their real routes (Task 10 built)", () => {
     render(
       <AdminRestaurantProvider value={{ restaurantId: "r1", restaurantName: "Demo Burger", role: "owner" }}>
         <AdminHomePage />
       </AdminRestaurantProvider>
     );
 
-    for (const label of ["Ordrer", "Enheder", "Indstillinger"]) {
-      const button = screen.getByRole("button", { name: new RegExp(label, "i") });
-      expect(button).toBeDisabled();
-    }
+    expect(screen.getByRole("link", { name: /Ordrer/i })).toHaveAttribute("href", "/admin/ordrer");
+    expect(screen.getByRole("link", { name: /Indstillinger/i })).toHaveAttribute("href", "/admin/settings");
+  });
+
+  it("shows a disabled placeholder for Enheder (Task 11 not built yet)", () => {
+    render(
+      <AdminRestaurantProvider value={{ restaurantId: "r1", restaurantName: "Demo Burger", role: "owner" }}>
+        <AdminHomePage />
+      </AdminRestaurantProvider>
+    );
+
+    expect(screen.getByRole("button", { name: /Enheder/i })).toBeDisabled();
   });
 
   it("has a logout button", () => {
