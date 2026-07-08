@@ -4,17 +4,14 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useCartStore } from "@/lib/cart-store";
 import { formatPriceOre } from "@/lib/cart";
+import { useLocaleStore } from "@/lib/locale-store";
+import { t } from "@/lib/kiosk-messages";
 
 type ConfirmationViewProps = {
   slug: string;
   orderNumber: number | null;
   totalOre: number | null;
   orderType: "dine_in" | "takeaway" | null;
-};
-
-const ORDER_TYPE_LABEL_DA: Record<"dine_in" | "takeaway", string> = {
-  dine_in: "Spis her",
-  takeaway: "Tag med",
 };
 
 /**
@@ -32,6 +29,7 @@ export function ConfirmationView({
 }: ConfirmationViewProps) {
   const router = useRouter();
   const clear = useCartStore((state) => state.clear);
+  const locale = useLocaleStore((state) => state.locale);
 
   useEffect(() => {
     // Defends against someone landing here directly (bookmark, back button,
@@ -52,8 +50,12 @@ export function ConfirmationView({
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-8 p-8 text-center">
-      <p className="text-2xl font-medium">Tak for din bestilling!</p>
-      {orderType && <p className="text-2xl">{ORDER_TYPE_LABEL_DA[orderType]}</p>}
+      <p className="text-2xl font-medium">{t(locale, "confirmation.thanks")}</p>
+      {orderType && (
+        <p className="text-2xl">
+          {orderType === "dine_in" ? t(locale, "orderType.dineIn") : t(locale, "orderType.takeaway")}
+        </p>
+      )}
       <p
         data-testid="order-number"
         className="text-8xl font-black tabular-nums sm:text-9xl"
@@ -68,7 +70,7 @@ export function ConfirmationView({
         onClick={newOrder}
         className="rounded-3xl bg-amber-500 px-16 py-10 text-2xl font-semibold text-zinc-950 active:scale-95"
       >
-        Ny bestilling
+        {t(locale, "confirmation.newOrder")}
       </button>
     </div>
   );

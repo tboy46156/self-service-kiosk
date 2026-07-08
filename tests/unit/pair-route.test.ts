@@ -36,8 +36,21 @@ function builder() {
   return b;
 }
 
+// Task 12: the route now also calls supabaseAdmin.rpc("register_pairing_attempt", ...)
+// BEFORE the code lookup. Defaults to "allowed" so existing tests (which
+// exercise the code-lookup/pairing branching) are unaffected; a dedicated
+// test below overrides this to simulate a rate-limited caller.
+let pairingAttemptAllowed: boolean | null = true;
+const registerPairingAttempt = vi.fn((..._args: [string, unknown]) => {
+  void _args;
+  return Promise.resolve({ data: pairingAttemptAllowed, error: null });
+});
+
 vi.mock("@/lib/supabase/admin", () => ({
-  supabaseAdmin: { from: () => builder() },
+  supabaseAdmin: {
+    from: () => builder(),
+    rpc: (name: string, args: unknown) => registerPairingAttempt(name, args),
+  },
 }));
 
 import { POST } from "@/app/api/devices/pair/route";
@@ -57,6 +70,8 @@ beforeEach(() => {
   queue = [];
   lastUpdatePayload.value = null;
   signDeviceToken.mockClear();
+  pairingAttemptAllowed = true;
+  registerPairingAttempt.mockClear();
 });
 
 describe("POST /api/devices/pair", () => {
@@ -122,5 +137,46 @@ describe("POST /api/devices/pair", () => {
     queue = [{ data: null, error: null }];
     const res = await POST(req({ restaurantSlug: "nope", kind: "kiosk", code: "123456" }));
     expect(res.status).toBe(400);
+  });
+
+  // ---------------------------------------------------------------------
+  // Task 12: rate limiting (closes Task 11 review's open minor — a 6-digit
+  // pairing code had no attempt limiter).
+  // ---------------------------------------------------------------------
+
+  it("checks the rate limiter BEFORE the code lookup, for the correct (restaurant, kind)", async () => {
+    queue = [
+      activeRestaurant,
+      { data: { id: "d1", name: "Kiosk 1", pairing_code_expires_at: futureExpiry }, error: null },
+      { data: { id: "d1", name: "Kiosk 1" }, error: null },
+    ];
+    await POST(req({ restaurantSlug: "demo", kind: "kiosk", code: "123456" }));
+    expect(registerPairingAttempt).toHaveBeenCalledWith(
+      "register_pairing_attempt",
+      { p_restaurant_id: "r1", p_kind: "kiosk" }
+    );
+  });
+
+  it("rejects with the SAME generic error when the rate limiter denies the attempt (no oracle)", async () => {
+    pairingAttemptAllowed = false;
+    queue = [activeRestaurant];
+    const res = await POST(req({ restaurantSlug: "demo", kind: "kiosk", code: "123456" }));
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toBe("Koden er forkert eller udløbet. Bed en medarbejder om en ny kode.");
+    // Rate-limited: never even reaches the pairing_code_hash lookup.
+    expect(signDeviceToken).not.toHaveBeenCalled();
+  });
+
+  it("a scripted loop cannot walk many codes once rate-limited — repeated calls all fail fast without a device lookup", async () => {
+    pairingAttemptAllowed = false;
+    for (let i = 0; i < 5; i++) {
+      queue = [activeRestaurant];
+      const res = await POST(
+        req({ restaurantSlug: "demo", kind: "kiosk", code: String(100000 + i).padStart(6, "0") })
+      );
+      expect(res.status).toBe(400);
+    }
+    expect(signDeviceToken).not.toHaveBeenCalled();
   });
 });

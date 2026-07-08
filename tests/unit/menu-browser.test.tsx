@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MenuCategory } from "@/lib/menu";
 import { useCartStore } from "@/lib/cart-store";
+import { useLocaleStore } from "@/lib/locale-store";
 import { MenuBrowser } from "@/app/kiosk/[slug]/menu/menu-browser";
 
 const categories: MenuCategory[] = [
@@ -28,6 +29,10 @@ const categories: MenuCategory[] = [
 describe("MenuBrowser", () => {
   beforeEach(() => {
     useCartStore.setState({ orderType: null, lines: [] });
+  });
+
+  afterEach(() => {
+    useLocaleStore.getState().resetLocale();
   });
 
   it("shows the first category's items by default, formatted as da-DK kroner", () => {
@@ -95,5 +100,37 @@ describe("MenuBrowser", () => {
     const links = screen.getAllByRole("link");
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute("data-testid", "cart-badge");
+  });
+
+  // ---------------------------------------------------------------------
+  // Task 12: i18n — English toggle, da fallback when en is missing.
+  // ---------------------------------------------------------------------
+
+  it("renders English category/item names when the locale is en", () => {
+    useLocaleStore.getState().setLocale("en");
+    const withEnglish: MenuCategory[] = [
+      {
+        id: "cat-burgere",
+        nameDa: "Burgere",
+        nameEn: "Burgers",
+        sortOrder: 1,
+        items: [
+          { id: "item-classic", nameDa: "Classic Burger", nameEn: "Classic Burger", priceOre: 6900, imageUrl: null, sortOrder: 1 },
+        ],
+      },
+    ];
+
+    render(<MenuBrowser slug="demo-burger" categories={withEnglish} />);
+
+    expect(screen.getByRole("button", { name: "Burgers" })).toBeInTheDocument();
+    expect(screen.getByText("Menu")).toBeInTheDocument(); // static chrome also translated (same word in en/da here)
+  });
+
+  it("falls back to the Danish category name when locale is en but nameEn is missing", () => {
+    useLocaleStore.getState().setLocale("en");
+    // `categories` fixture above has no nameEn at all.
+    render(<MenuBrowser slug="demo-burger" categories={categories} />);
+
+    expect(screen.getByRole("button", { name: "Burgere" })).toBeInTheDocument();
   });
 });

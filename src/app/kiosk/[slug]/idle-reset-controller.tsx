@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useCartStore } from "@/lib/cart-store";
+import { useLocaleStore } from "@/lib/locale-store";
 import {
   IDLE_RESET_CONFIRMATION_MS,
   IDLE_RESET_DEFAULT_MS,
@@ -23,6 +24,7 @@ export function IdleResetController({ slug }: IdleResetControllerProps) {
   const pathname = usePathname();
   const router = useRouter();
   const clear = useCartStore((state) => state.clear);
+  const resetLocale = useLocaleStore((state) => state.resetLocale);
 
   const isConfirmation = pathname === `/kiosk/${slug}/bekraeftelse`;
   const timeoutMs = isConfirmation
@@ -39,6 +41,12 @@ export function IdleResetController({ slug }: IdleResetControllerProps) {
     // short of a request that literally never settles.
     if (useCartStore.getState().checkoutInFlight) return;
     clear();
+    // Task 12: locale resets on IDLE reset specifically (brief: "locale
+    // resets with idle reset") — deliberately NOT part of cart clear()
+    // itself, which also fires on a *successful* checkout; that path must
+    // NOT flip the confirmation screen back to Danish under a customer who
+    // ordered in English (see checkout-view.tsx's handlePay).
+    resetLocale();
     router.push(`/kiosk/${slug}`);
   }, timeoutMs);
 

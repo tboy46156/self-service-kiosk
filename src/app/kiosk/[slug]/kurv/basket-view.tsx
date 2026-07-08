@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCartStore } from "@/lib/cart-store";
 import { computeLineTotalOre, formatPriceOre } from "@/lib/cart";
+import { useLocaleStore } from "@/lib/locale-store";
+import { t } from "@/lib/kiosk-messages";
 
 type BasketViewProps = {
   slug: string;
@@ -12,16 +14,17 @@ export function BasketView({ slug }: BasketViewProps) {
   const lines = useCartStore((state) => state.lines);
   const removeLine = useCartStore((state) => state.removeLine);
   const updateQuantity = useCartStore((state) => state.updateQuantity);
+  const locale = useLocaleStore((state) => state.locale);
 
   if (lines.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-8 p-8 text-center">
-        <h1 className="text-3xl font-semibold">Din kurv er tom</h1>
+        <h1 className="text-3xl font-semibold">{t(locale, "basket.empty")}</h1>
         <Link
           href={`/kiosk/${slug}/menu`}
           className="rounded-2xl bg-amber-500 px-10 py-6 text-xl font-semibold text-zinc-950 active:scale-95"
         >
-          Tilbage til menuen
+          {t(locale, "basket.backToMenu")}
         </Link>
       </div>
     );
@@ -34,7 +37,7 @@ export function BasketView({ slug }: BasketViewProps) {
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
-      <h1 className="text-3xl font-bold">Kurv</h1>
+      <h1 className="text-3xl font-bold">{t(locale, "basket.heading")}</h1>
 
       <ul className="flex flex-1 flex-col gap-4">
         {lines.map((line) => (
@@ -85,7 +88,7 @@ export function BasketView({ slug }: BasketViewProps) {
                 onClick={() => removeLine(line.lineId)}
                 className="rounded-full border border-zinc-300 px-4 py-2 text-sm dark:border-zinc-700"
               >
-                Fjern
+                {t(locale, "basket.remove")}
               </button>
             </div>
           </li>
@@ -93,7 +96,7 @@ export function BasketView({ slug }: BasketViewProps) {
       </ul>
 
       <div className="flex items-center justify-between border-t border-zinc-200 pt-4 dark:border-zinc-800">
-        <span className="text-xl font-semibold">Total</span>
+        <span className="text-xl font-semibold">{t(locale, "basket.total")}</span>
         <span className="text-2xl font-bold" data-testid="basket-total">
           {formatPriceOre(totalOre)}
         </span>
@@ -104,13 +107,13 @@ export function BasketView({ slug }: BasketViewProps) {
           href={`/kiosk/${slug}/menu`}
           className="flex-1 rounded-2xl border border-zinc-300 px-8 py-6 text-center text-xl font-semibold dark:border-zinc-700"
         >
-          Tilbage
+          {t(locale, "basket.back")}
         </Link>
         <Link
           href={`/kiosk/${slug}/betaling`}
           className="flex-1 rounded-2xl bg-amber-500 px-8 py-6 text-center text-xl font-semibold text-zinc-950 active:scale-95"
         >
-          Til betaling
+          {t(locale, "basket.toCheckout")}
         </Link>
       </div>
     </div>

@@ -189,4 +189,44 @@ describe("KdsBoard", () => {
 
     expect(removeChannel).toHaveBeenCalledTimes(1);
   });
+
+  // ---------------------------------------------------------------------
+  // Task 12: visible reconnect banner. The refetch-on-reconnect BEHAVIOR
+  // already existed (wasDisconnectedRef); this pins the newly-VISIBLE part.
+  // ---------------------------------------------------------------------
+
+  it("shows a reconnect banner when the realtime channel drops, and hides it again once reconnected", async () => {
+    let statusCb: ((status: string) => void) | undefined;
+    channelFn.mockImplementation(() => {
+      const channel = {
+        on: (
+          _type: string,
+          filterOpts: { event: string } & Record<string, unknown>,
+          cb: (payload: unknown) => void
+        ) => {
+          handlers.push({ event: filterOpts.event, filter: filterOpts, cb });
+          return channel;
+        },
+        subscribe: (cb?: (status: string) => void) => {
+          statusCb = cb;
+          cb?.("SUBSCRIBED");
+          return channel;
+        },
+      };
+      return channel;
+    });
+
+    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" client={fakeClient} />);
+    await waitFor(() => expect(channelFn).toHaveBeenCalled());
+
+    expect(screen.queryByTestId("reconnect-banner")).not.toBeInTheDocument();
+
+    statusCb?.("CHANNEL_ERROR");
+    await waitFor(() => expect(screen.getByTestId("reconnect-banner")).toBeInTheDocument());
+
+    statusCb?.("SUBSCRIBED");
+    await waitFor(() =>
+      expect(screen.queryByTestId("reconnect-banner")).not.toBeInTheDocument()
+    );
+  });
 });

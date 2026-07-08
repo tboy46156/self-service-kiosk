@@ -9,6 +9,29 @@
 // `active` filters/checks below are defense in depth, not the only guard.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readWelcomeText } from "./admin-settings";
+import { isNetworkErrorMessage } from "./retry";
+
+/** Thrown by the menu-load functions below (Task 12) when a query fails for
+ * a NETWORK-class reason (Supabase unreachable, e.g. Docker hung — see
+ * HANDOVER.md's documented landmine), as opposed to a genuine "not found" /
+ * RLS-denied case (which continue to resolve to null/[] as before, per the
+ * existing "don't leak existence info" contract). Caught by
+ * src/app/kiosk/[slug]/menu/error.tsx (Next's error-boundary file
+ * convention) to show a friendly Danish/English retry screen instead of a
+ * silently-empty menu or a misleading 404.
+ */
+export class MenuNetworkError extends Error {
+  constructor(cause: string) {
+    super(`menu_network_error: ${cause}`);
+    this.name = "MenuNetworkError";
+  }
+}
+
+function throwIfNetworkError(error: { message?: string } | null): void {
+  if (error?.message && isNetworkErrorMessage(error.message)) {
+    throw new MenuNetworkError(error.message);
+  }
+}
 
 export type Restaurant = {
   id: string;
@@ -24,6 +47,10 @@ export type Restaurant = {
 export type MenuItemSummary = {
   id: string;
   nameDa: string;
+  /** Task 12: undefined when the item has no English name set — components
+   * resolve the displayed name via pickLocalized(nameDa, nameEn, locale)
+   * (src/lib/i18n.ts), which falls back to nameDa. */
+  nameEn?: string;
   priceOre: number;
   imageUrl: string | null;
   sortOrder: number;
@@ -32,6 +59,7 @@ export type MenuItemSummary = {
 export type MenuCategory = {
   id: string;
   nameDa: string;
+  nameEn?: string;
   sortOrder: number;
   items: MenuItemSummary[];
 };
@@ -39,6 +67,7 @@ export type MenuCategory = {
 export type ItemIngredient = {
   id: string;
   nameDa: string;
+  nameEn?: string;
   defaultIncluded: boolean;
   removable: boolean;
   addableAsExtra: boolean;
@@ -48,6 +77,7 @@ export type ItemIngredient = {
 export type ItemOption = {
   id: string;
   nameDa: string;
+  nameEn?: string;
   priceDeltaOre: number;
   isDefault: boolean;
   sortOrder: number;
@@ -56,6 +86,7 @@ export type ItemOption = {
 export type ItemOptionGroup = {
   id: string;
   nameDa: string;
+  nameEn?: string;
   required: boolean;
   sortOrder: number;
   options: ItemOption[];
@@ -64,7 +95,9 @@ export type ItemOptionGroup = {
 export type ItemDetail = {
   id: string;
   nameDa: string;
+  nameEn?: string;
   descriptionDa: string;
+  descriptionEn?: string;
   priceOre: number;
   imageUrl: string | null;
   ingredients: ItemIngredient[];
@@ -78,6 +111,14 @@ function pickDa(value: LocalizedName): string {
   return value?.da ?? "";
 }
 
+/** Raw English string, or undefined when missing/blank — the fallback to
+ * Danish happens at render time via pickLocalized (src/lib/i18n.ts), not
+ * here, so that fallback logic stays in one pure, unit-tested place. */
+function pickEnRaw(value: LocalizedName): string | undefined {
+  const en = value?.en;
+  return en && en.trim().length > 0 ? en : undefined;
+}
+
 export async function getRestaurantBySlug(
   client: SupabaseClient,
   slug: string
@@ -89,6 +130,7 @@ export async function getRestaurantBySlug(
     .eq("active", true)
     .maybeSingle();
 
+  throwIfNetworkError(error);
   if (error || !data) return null;
 
   return {
@@ -119,6 +161,8 @@ export async function getMenuCategories(
       .order("sort_order"),
   ]);
 
+  throwIfNetworkError(categoriesResult.error);
+  throwIfNetworkError(itemsResult.error);
   if (categoriesResult.error || !categoriesResult.data) return [];
 
   const items = itemsResult.data ?? [];
@@ -129,6 +173,7 @@ export async function getMenuCategories(
     .map((category) => ({
       id: category.id,
       nameDa: pickDa(category.name),
+      nameEn: pickEnRaw(category.name),
       sortOrder: category.sort_order,
       items: items
         .filter((item) => item.category_id === category.id && item.active)
@@ -136,6 +181,7 @@ export async function getMenuCategories(
         .map((item) => ({
           id: item.id,
           nameDa: pickDa(item.name),
+          nameEn: pickEnRaw(item.name),
           priceOre: item.price_ore,
           imageUrl: item.image_url,
           sortOrder: item.sort_order,
@@ -159,6 +205,7 @@ export async function getItemDetail(
     .eq("restaurant_id", restaurantId)
     .maybeSingle();
 
+  throwIfNetworkError(itemError);
   if (itemError || !item || !item.active) return null;
 
   const [ingredientsResult, optionGroupsResult] = await Promise.all([
@@ -205,6 +252,7 @@ export async function getItemDetail(
     .map((row) => ({
       id: row.ingredients!.id,
       nameDa: pickDa(row.ingredients!.name),
+      nameEn: pickEnRaw(row.ingredients!.name),
       defaultIncluded: row.default_included,
       removable: row.removable,
       addableAsExtra: row.addable_as_extra,
@@ -215,12 +263,14 @@ export async function getItemDetail(
     .map((group) => ({
       id: group.id,
       nameDa: pickDa(group.name),
+      nameEn: pickEnRaw(group.name),
       required: group.required,
       sortOrder: group.sort_order,
       options: (group.options ?? [])
         .map((option) => ({
           id: option.id,
           nameDa: pickDa(option.name),
+          nameEn: pickEnRaw(option.name),
           priceDeltaOre: option.price_delta_ore,
           isDefault: option.is_default,
           sortOrder: option.sort_order,
@@ -232,7 +282,9 @@ export async function getItemDetail(
   return {
     id: item.id,
     nameDa: pickDa(item.name),
+    nameEn: pickEnRaw(item.name),
     descriptionDa: pickDa(item.description),
+    descriptionEn: pickEnRaw(item.description),
     priceOre: item.price_ore,
     imageUrl: item.image_url,
     ingredients,

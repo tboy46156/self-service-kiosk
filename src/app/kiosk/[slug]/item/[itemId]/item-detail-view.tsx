@@ -10,6 +10,9 @@ import {
   formatPriceOre,
 } from "@/lib/cart";
 import { useCartStore } from "@/lib/cart-store";
+import { pickLocalized } from "@/lib/i18n";
+import { useLocaleStore } from "@/lib/locale-store";
+import { t } from "@/lib/kiosk-messages";
 
 type ItemDetailViewProps = {
   slug: string;
@@ -33,6 +36,7 @@ function initialOptionSelection(item: ItemDetail): Record<string, string | null>
 export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
   const router = useRouter();
   const addLine = useCartStore((state) => state.addLine);
+  const locale = useLocaleStore((state) => state.locale);
 
   const [removedIds, setRemovedIds] = useState<Set<string>>(new Set());
   const [extraIds, setExtraIds] = useState<Set<string>>(new Set());
@@ -115,24 +119,28 @@ export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-6">
-      <h1 className="text-3xl font-bold">{item.nameDa}</h1>
+      <h1 className="text-3xl font-bold">
+        {pickLocalized(item.nameDa, item.nameEn, locale)}
+      </h1>
       {item.descriptionDa && (
         <p className="text-lg text-zinc-600 dark:text-zinc-400">
-          {item.descriptionDa}
+          {pickLocalized(item.descriptionDa, item.descriptionEn, locale)}
         </p>
       )}
       <p className="text-2xl font-semibold">{formatPriceOre(item.priceOre)}</p>
 
       {defaultIngredients.length > 0 && (
         <section>
-          <h2 className="mb-2 text-xl font-semibold">Ingredienser</h2>
+          <h2 className="mb-2 text-xl font-semibold">
+            {t(locale, "item.ingredientsHeading")}
+          </h2>
           <ul className="flex flex-col gap-2">
             {defaultIngredients.map((ingredient) => (
               <li
                 key={ingredient.id}
                 className="flex items-center justify-between gap-4"
               >
-                <span>{ingredient.nameDa}</span>
+                <span>{pickLocalized(ingredient.nameDa, ingredient.nameEn, locale)}</span>
                 {ingredient.removable && (
                   <button
                     type="button"
@@ -140,7 +148,9 @@ export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
                     aria-pressed={removedIds.has(ingredient.id)}
                     className="rounded-full border border-zinc-300 px-4 py-1 text-sm dark:border-zinc-700"
                   >
-                    {removedIds.has(ingredient.id) ? "Tilføj igen" : "Fjern"}
+                    {removedIds.has(ingredient.id)
+                      ? t(locale, "item.removeAgain")
+                      : t(locale, "item.remove")}
                   </button>
                 )}
               </li>
@@ -151,7 +161,9 @@ export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
 
       {extraIngredients.length > 0 && (
         <section>
-          <h2 className="mb-2 text-xl font-semibold">Ekstra tilvalg</h2>
+          <h2 className="mb-2 text-xl font-semibold">
+            {t(locale, "item.extrasHeading")}
+          </h2>
           <ul className="flex flex-col gap-2">
             {extraIngredients.map((ingredient) => (
               <li
@@ -164,7 +176,7 @@ export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
                     checked={extraIds.has(ingredient.id)}
                     onChange={() => toggleExtra(ingredient.id)}
                   />
-                  {ingredient.nameDa}
+                  {pickLocalized(ingredient.nameDa, ingredient.nameEn, locale)}
                 </label>
                 <span>+ {formatPriceOre(ingredient.extraPriceOre)}</span>
               </li>
@@ -175,7 +187,9 @@ export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
 
       {item.optionGroups.map((group) => (
         <fieldset key={group.id}>
-          <legend className="mb-2 text-xl font-semibold">{group.nameDa}</legend>
+          <legend className="mb-2 text-xl font-semibold">
+            {pickLocalized(group.nameDa, group.nameEn, locale)}
+          </legend>
           <div className="flex flex-col gap-2">
             {!group.required && (
               <label className="flex items-center gap-2">
@@ -185,7 +199,7 @@ export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
                   checked={!selectedOptionByGroup[group.id]}
                   onChange={() => selectOption(group.id, null)}
                 />
-                Ingen
+                {t(locale, "item.none")}
               </label>
             )}
             {group.options.map((option) => (
@@ -196,7 +210,7 @@ export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
                   checked={selectedOptionByGroup[group.id] === option.id}
                   onChange={() => selectOption(group.id, option.id)}
                 />
-                {option.nameDa}
+                {pickLocalized(option.nameDa, option.nameEn, locale)}
                 {option.priceDeltaOre > 0 &&
                   ` (+ ${formatPriceOre(option.priceDeltaOre)})`}
               </label>
@@ -209,7 +223,7 @@ export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
         <button
           type="button"
           onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-          aria-label="Færre"
+          aria-label={t(locale, "item.fewer")}
           className="h-12 w-12 rounded-full border border-zinc-300 text-2xl dark:border-zinc-700"
         >
           −
@@ -220,7 +234,7 @@ export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
         <button
           type="button"
           onClick={() => setQuantity((q) => q + 1)}
-          aria-label="Flere"
+          aria-label={t(locale, "item.more")}
           className="h-12 w-12 rounded-full border border-zinc-300 text-2xl dark:border-zinc-700"
         >
           +
@@ -236,7 +250,7 @@ export function ItemDetailView({ slug, item }: ItemDetailViewProps) {
         onClick={handleAddToCart}
         className="rounded-2xl bg-amber-500 px-8 py-6 text-2xl font-semibold text-zinc-950 active:scale-95"
       >
-        Tilføj til kurv
+        {t(locale, "item.addToCart")}
       </button>
     </div>
   );

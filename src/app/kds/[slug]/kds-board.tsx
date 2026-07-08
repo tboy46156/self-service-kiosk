@@ -46,6 +46,12 @@ export function KdsBoard({ restaurantId, restaurantName, client }: KdsBoardProps
   const [loading, setLoading] = useState(true);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [audioUnlocked, setAudioUnlocked] = useState(false);
+  // Task 12: visible reconnect banner — the refetch-on-reconnect behavior
+  // already existed (wasDisconnectedRef below) but was invisible to kitchen
+  // staff. Danish-only per the brief (KDS stays Danish-only in v1).
+  const [connectionState, setConnectionState] = useState<"connected" | "disconnected">(
+    "connected"
+  );
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUnlockedRef = useRef(false);
@@ -117,12 +123,14 @@ export function KdsBoard({ restaurantId, restaurantName, client }: KdsBoardProps
       )
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
+          setConnectionState("connected");
           if (wasDisconnectedRef.current) {
             wasDisconnectedRef.current = false;
             refetch();
           }
         } else if (status === "CLOSED" || status === "TIMED_OUT" || status === "CHANNEL_ERROR") {
           wasDisconnectedRef.current = true;
+          setConnectionState("disconnected");
         }
       });
 
@@ -198,6 +206,16 @@ export function KdsBoard({ restaurantId, restaurantName, client }: KdsBoardProps
           </span>
         )}
       </header>
+
+      {connectionState === "disconnected" && (
+        <div
+          data-testid="reconnect-banner"
+          role="status"
+          className="bg-red-900 px-6 py-2 text-center text-sm font-semibold text-red-100"
+        >
+          Mistet forbindelse til køkkenserveren — genopretter forbindelse …
+        </div>
+      )}
 
       {loading ? (
         <p className="p-8 text-xl text-zinc-400">Indlæser bestillinger …</p>

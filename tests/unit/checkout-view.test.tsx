@@ -281,4 +281,59 @@ describe("CheckoutView", () => {
       expect(useCartStore.getState().checkoutInFlight).toBe(false)
     );
   });
+
+  // ---------------------------------------------------------------------
+  // Task 12: network-class auto-retry (safety-critical boundary — ONLY
+  // network-class errors get auto-retried, with the SAME idempotency key).
+  // ---------------------------------------------------------------------
+
+  it("auto-retries a network-class failure and succeeds, reusing the SAME idempotency key, showing 'Prøver igen' meanwhile", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { message: "Failed to fetch" } });
+    rpc.mockResolvedValueOnce({
+      data: { order_id: "o1", order_number: 5, total_ore: 13800, status: "paid" },
+      error: null,
+    });
+    const user = userEvent.setup();
+    render(<CheckoutView slug="demo-burger" restaurantId="r1" />);
+
+    await user.click(screen.getByRole("button", { name: "Betal" }));
+
+    // Shows the retrying state while the backoff/second attempt is pending.
+    expect(await screen.findByText(/Prøver igen/)).toBeInTheDocument();
+
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+    const firstKey = rpc.mock.calls[0][1].payload.idempotency_key;
+    const secondKey = rpc.mock.calls[1][1].payload.idempotency_key;
+    expect(secondKey).toBe(firstKey);
+
+    await waitFor(() => expect(push).toHaveBeenCalled());
+  });
+
+  it("does NOT auto-retry a business-rule rejection (item_inactive) — shows the error immediately, only one call", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "item_inactive" } });
+    const user = userEvent.setup();
+    render(<CheckoutView slug="demo-burger" restaurantId="r1" />);
+
+    await user.click(screen.getByRole("button", { name: "Betal" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/ikke tilgængelig/i);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Prøver igen/)).not.toBeInTheDocument();
+  });
+
+  it("stops auto-retrying after MAX_AUTO_RETRIES network failures and shows the final error", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "Failed to fetch" } });
+    const user = userEvent.setup();
+    render(<CheckoutView slug="demo-burger" restaurantId="r1" />);
+
+    await user.click(screen.getByRole("button", { name: "Betal" }));
+
+    await waitFor(
+      () => expect(screen.getByRole("alert")).toBeInTheDocument(),
+      { timeout: 5000 }
+    );
+    // Initial attempt + MAX_AUTO_RETRIES (2) retries = 3 total calls.
+    expect(rpc).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("button", { name: "Betal" })).not.toBeDisabled();
+  }, 10000);
 });

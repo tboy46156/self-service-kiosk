@@ -7,6 +7,14 @@ import { createDeviceClient } from "@/lib/supabase/device-client";
 import { useCartStore } from "@/lib/cart-store";
 import { computeLineTotalOre, formatPriceOre } from "@/lib/cart";
 import { buildCreateOrderPayload, mapOrderErrorToDanish } from "@/lib/checkout";
+import {
+  classifyOrderError,
+  computeBackoffMs,
+  isSafeToAutoRetry,
+  MAX_AUTO_RETRIES,
+} from "@/lib/retry";
+import { useLocaleStore } from "@/lib/locale-store";
+import { t } from "@/lib/kiosk-messages";
 
 type CheckoutViewProps = {
   slug: string;
@@ -20,13 +28,15 @@ type CreateOrderResult = {
   status: string;
 };
 
-const ORDER_TYPE_LABEL_DA: Record<"dine_in" | "takeaway", string> = {
-  dine_in: "Spis her",
-  takeaway: "Tag med",
-};
+type RpcResult = { data: CreateOrderResult | null; error: { message: string } | null };
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
   const router = useRouter();
+  const locale = useLocaleStore((state) => state.locale);
   // Task 11: create_order() now requires a paired KIOSK device claim — the
   // shared anon client (Task 6) no longer has any grant to call it at all.
   // Memoized on `slug` so the same client/channel-less REST client persists
@@ -41,6 +51,10 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Task 12: >0 while auto-retrying a network-class failure with the SAME
+  // idempotency key (see src/lib/retry.ts — this is the ONLY error class
+  // ever auto-retried). Drives the "Prøver igen …" UI state.
+  const [retryAttempt, setRetryAttempt] = useState(0);
 
   // The idempotency key is scoped to the CART SESSION, held in the cart
   // store (Task 6 review I1): created here when the checkout screen opens,
@@ -48,7 +62,11 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
   // component, and cleared only by clear() (success / idle reset / "Ny
   // bestilling"). A remount with the same cart therefore reuses the SAME
   // key, so a request orphaned by navigating away can never be joined by a
-  // second, differently-keyed order for the same cart.
+  // second, differently-keyed order for the same cart. The auto-retry loop
+  // below (Task 12) reuses this exact same key on every attempt — that's
+  // WHY it's safe to auto-retry a network-class failure: the RPC's own
+  // idempotency short-circuit makes a replay either a no-op (order already
+  // created) or a fresh success, never a duplicate order.
   useEffect(() => {
     if (lines.length > 0) ensureCheckoutKey();
   }, [lines.length, ensureCheckoutKey]);
@@ -70,12 +88,12 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
   if (lines.length === 0 || !orderType) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-8 p-8 text-center">
-        <h1 className="text-3xl font-semibold">Din kurv er tom</h1>
+        <h1 className="text-3xl font-semibold">{t(locale, "basket.empty")}</h1>
         <Link
           href={`/kiosk/${slug}/menu`}
           className="rounded-2xl bg-amber-500 px-10 py-6 text-xl font-semibold text-zinc-950 active:scale-95"
         >
-          Tilbage til menuen
+          {t(locale, "basket.backToMenu")}
         </Link>
       </div>
     );
@@ -91,12 +109,27 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
   // remount, instead of firing a concurrent one.
   const busy = submitting || checkoutInFlight;
 
+  async function callRpc(payload: ReturnType<typeof buildCreateOrderPayload>): Promise<RpcResult> {
+    try {
+      return (await deviceClient.rpc("create_order", { payload })) as RpcResult;
+    } catch (caught) {
+      // supabase-js normally returns errors in the result object, but be
+      // robust to a thrown fetch/abort error too — this IS the network-class
+      // shape the retry classifier is looking for.
+      return {
+        data: null,
+        error: { message: caught instanceof Error ? caught.message : String(caught) },
+      };
+    }
+  }
+
   async function handlePay() {
     // Synchronous re-check against the store: bulletproof against two taps
     // landing before React re-renders the disabled button.
     if (busy || useCartStore.getState().checkoutInFlight) return;
     setSubmitting(true);
     setErrorMessage(null);
+    setRetryAttempt(0);
     setCheckoutInFlight(true);
 
     const payload = buildCreateOrderPayload({
@@ -106,24 +139,35 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
       lines,
     });
 
-    let data: CreateOrderResult | null = null;
-    let error: { message: string } | null = null;
-    try {
-      ({ data, error } = (await deviceClient.rpc("create_order", { payload })) as {
-        data: CreateOrderResult | null;
-        error: { message: string } | null;
-      });
-    } catch (caught) {
-      // supabase-js normally returns errors in the result object, but be
-      // robust to a thrown fetch/abort error too.
-      error = {
-        message: caught instanceof Error ? caught.message : String(caught),
-      };
-    } finally {
-      // Store update, not React state — must run even after unmount so a
-      // settled request never leaves the idle reset deferred forever.
-      setCheckoutInFlight(false);
+    let attempt = 0;
+    let result: RpcResult = await callRpc(payload);
+
+    // Auto-retry loop (Task 12, safety-critical boundary): ONLY a
+    // network-class failure (classifyOrderError) is retried, and only up to
+    // MAX_AUTO_RETRIES times with an increasing backoff. Every retry sends
+    // the EXACT SAME idempotency key, never a new one.
+    while (
+      result.error &&
+      isSafeToAutoRetry(classifyOrderError(result.error.message)) &&
+      attempt < MAX_AUTO_RETRIES
+    ) {
+      if (!mountedRef.current) {
+        setCheckoutInFlight(false);
+        return;
+      }
+      attempt += 1;
+      setRetryAttempt(attempt);
+      await delay(computeBackoffMs(attempt));
+      if (!mountedRef.current) {
+        setCheckoutInFlight(false);
+        return;
+      }
+      result = await callRpc(payload);
     }
+
+    // Store update, not React state — must run even after unmount so a
+    // settled request never leaves the idle reset deferred forever.
+    setCheckoutInFlight(false);
 
     if (!mountedRef.current) {
       // Orphaned response (screen unmounted while the request ran): do
@@ -133,23 +177,24 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
       return;
     }
 
-    if (error || !data) {
-      setErrorMessage(mapOrderErrorToDanish(error?.message));
+    if (result.error || !result.data) {
+      setErrorMessage(mapOrderErrorToDanish(result.error?.message));
       setSubmitting(false);
+      setRetryAttempt(0);
       return;
     }
 
     clear(); // also clears the checkout key — next cart session gets a fresh one
     router.push(
-      `/kiosk/${slug}/bekraeftelse?orderNumber=${data.order_number}&total=${data.total_ore}&type=${orderType}`
+      `/kiosk/${slug}/bekraeftelse?orderNumber=${result.data.order_number}&total=${result.data.total_ore}&type=${orderType}`
     );
   }
 
   return (
     <div className="flex flex-1 flex-col gap-8 p-8">
-      <h1 className="text-3xl font-bold">Betaling</h1>
+      <h1 className="text-3xl font-bold">{t(locale, "checkout.heading")}</h1>
       <p className="text-lg text-zinc-600 dark:text-zinc-400">
-        {ORDER_TYPE_LABEL_DA[orderType]}
+        {orderType === "dine_in" ? t(locale, "orderType.dineIn") : t(locale, "orderType.takeaway")}
       </p>
       <p className="text-2xl font-semibold" data-testid="checkout-total">
         {formatPriceOre(totalOre)}
@@ -165,7 +210,7 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
             href={`/kiosk/${slug}/menu`}
             className="self-start rounded-xl border border-red-400 px-4 py-2 text-sm font-semibold dark:border-red-800"
           >
-            Gå til menuen
+            {t(locale, "checkout.goToMenu")}
           </Link>
         </div>
       )}
@@ -174,9 +219,14 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
         type="button"
         onClick={handlePay}
         disabled={busy}
+        data-testid="pay-button"
         className="rounded-2xl bg-amber-500 px-10 py-8 text-2xl font-semibold text-zinc-950 active:scale-95 disabled:opacity-50"
       >
-        {busy ? "Behandler …" : "Betal"}
+        {busy
+          ? retryAttempt > 0
+            ? `${t(locale, "checkout.retrying")} (${retryAttempt}/${MAX_AUTO_RETRIES})`
+            : t(locale, "checkout.processing")
+          : t(locale, "checkout.pay")}
       </button>
     </div>
   );

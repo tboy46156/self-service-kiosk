@@ -75,7 +75,17 @@ const ERROR_MESSAGES_DA: Record<string, string> = {
   // mid-session (or a stale localStorage token) can still surface it.
   device_not_authorized:
     "Denne enhed er ikke længere godkendt. Genstart kiosken for at parre den igen.",
+  // Task 12: create_order()'s per-device rate limiter (src/lib/rate-limit.ts,
+  // supabase/migrations/20260708200000_rate_limiting.sql). A REAL business
+  // rejection, not a transient network failure — auto-retrying it would
+  // immediately hit the same limit again, so it must NOT be classified as
+  // network-class (see src/lib/retry.ts).
+  rate_limited:
+    "Der er lige nu for mange bestillinger fra denne kiosk. Vent et øjeblik og prøv igen.",
 };
+
+/** Every code above, for the network-vs-business retry classifier (src/lib/retry.ts). */
+export const BUSINESS_ERROR_CODES: string[] = Object.keys(ERROR_MESSAGES_DA);
 
 const FALLBACK_ERROR_DA =
   "Der opstod en fejl — prøv igen, eller gå tilbage til menuen.";

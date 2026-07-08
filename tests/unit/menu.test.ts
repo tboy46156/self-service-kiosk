@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getItemDetail, getMenuCategories, getRestaurantBySlug } from "@/lib/menu";
+import {
+  getItemDetail,
+  getMenuCategories,
+  getRestaurantBySlug,
+  MenuNetworkError,
+} from "@/lib/menu";
 
 /**
  * Minimal fake of the Supabase query-builder chain: every chain method
@@ -92,6 +97,20 @@ describe("getRestaurantBySlug", () => {
 
     expect(await getRestaurantBySlug(client, "demo-burger")).toBeNull();
   });
+
+  // Task 12: a NETWORK-class error (Supabase unreachable) must be
+  // distinguishable from a genuine "not found" — thrown instead of silently
+  // returning null, so error.tsx can show a friendly retry screen instead of
+  // a misleading 404.
+  it("throws MenuNetworkError on a network-class query error, instead of returning null", async () => {
+    const client = fakeClient({
+      restaurants: fakeTable({ data: null, error: { message: "Failed to fetch" } }),
+    });
+
+    await expect(getRestaurantBySlug(client, "demo-burger")).rejects.toThrow(
+      MenuNetworkError
+    );
+  });
 });
 
 describe("getMenuCategories", () => {
@@ -160,6 +179,15 @@ describe("getMenuCategories", () => {
     });
 
     expect(await getMenuCategories(client, "r1")).toEqual([]);
+  });
+
+  it("throws MenuNetworkError on a network-class categories query error", async () => {
+    const client = fakeClient({
+      categories: fakeTable({ data: null, error: { message: "NetworkError when attempting to fetch resource" } }),
+      items: fakeTable({ data: [], error: null }),
+    });
+
+    await expect(getMenuCategories(client, "r1")).rejects.toThrow(MenuNetworkError);
   });
 });
 
@@ -234,6 +262,7 @@ describe("getItemDetail", () => {
       {
         id: "ing-loeg",
         nameDa: "Løg",
+        nameEn: "Onion",
         defaultIncluded: true,
         removable: true,
         addableAsExtra: false,
@@ -242,6 +271,7 @@ describe("getItemDetail", () => {
       {
         id: "ing-bacon",
         nameDa: "Bacon",
+        nameEn: "Bacon",
         defaultIncluded: false,
         removable: false,
         addableAsExtra: true,
@@ -308,5 +338,17 @@ describe("getItemDetail", () => {
     // how valid its id is (the db-integration test proves the live behavior).
     expect(eqCalls).toContainEqual(["id", "item-classic"]);
     expect(eqCalls).toContainEqual(["restaurant_id", "r1"]);
+  });
+
+  it("throws MenuNetworkError on a network-class item query error", async () => {
+    const client = fakeClient({
+      items: fakeTable({ data: null, error: { message: "fetch failed" } }),
+      item_ingredients: fakeTable({ data: [], error: null }),
+      option_groups: fakeTable({ data: [], error: null }),
+    });
+
+    await expect(getItemDetail(client, "r1", "item-classic")).rejects.toThrow(
+      MenuNetworkError
+    );
   });
 });

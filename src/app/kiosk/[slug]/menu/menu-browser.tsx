@@ -4,6 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import type { MenuCategory } from "@/lib/menu";
 import { formatPriceOre } from "@/lib/cart";
+import { pickLocalized } from "@/lib/i18n";
+import { useLocaleStore } from "@/lib/locale-store";
+import { t } from "@/lib/kiosk-messages";
 import { CartBadge } from "../cart-badge";
 
 type MenuBrowserProps = {
@@ -12,6 +15,7 @@ type MenuBrowserProps = {
 };
 
 export function MenuBrowser({ slug, categories }: MenuBrowserProps) {
+  const locale = useLocaleStore((state) => state.locale);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     categories[0]?.id ?? null
   );
@@ -22,12 +26,12 @@ export function MenuBrowser({ slug, categories }: MenuBrowserProps) {
   return (
     <div className="flex flex-1 flex-col">
       <header className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
-        <h1 className="text-2xl font-semibold">Menu</h1>
+        <h1 className="text-2xl font-semibold">{t(locale, "menu.heading")}</h1>
         <CartBadge slug={slug} />
       </header>
       <div className="flex flex-1">
         <nav
-          aria-label="Kategorier"
+          aria-label={t(locale, "menu.categoriesLabel")}
           className="flex w-1/5 flex-col gap-2 border-r border-zinc-200 p-4 dark:border-zinc-800"
         >
           {categories.map((category) => (
@@ -42,7 +46,7 @@ export function MenuBrowser({ slug, categories }: MenuBrowserProps) {
                   : "bg-zinc-100 text-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
               }`}
             >
-              {category.nameDa}
+              {pickLocalized(category.nameDa, category.nameEn, locale)}
             </button>
           ))}
         </nav>
@@ -66,7 +70,9 @@ export function MenuBrowser({ slug, categories }: MenuBrowserProps) {
                 )}
               </div>
               <div className="flex flex-1 flex-col gap-2 p-4">
-                <span className="text-lg font-semibold">{item.nameDa}</span>
+                <span className="text-lg font-semibold">
+                  {pickLocalized(item.nameDa, item.nameEn, locale)}
+                </span>
                 <span className="text-base text-zinc-600 dark:text-zinc-400">
                   {formatPriceOre(item.priceOre)}
                 </span>

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { hashPairingCode } from "@/lib/devices/pairing-code";
 import { signDeviceToken, type DeviceKind } from "@/lib/device-jwt";
@@ -15,35 +16,41 @@ import { signDeviceToken, type DeviceKind } from "@/lib/device-jwt";
 // Per node_modules/next/dist/docs/01-app/01-getting-started/
 // 15-route-handlers.md: a plain `export async function POST(request:
 // Request)` route handler under `app/**/route.ts`.
+//
+// Task 12: Zod validation (Danish messages) replaces the old manual
+// typeof/regex checks, AND a rate-limit check (register_pairing_attempt(),
+// supabase/migrations/20260708200000_rate_limiting.sql) runs BEFORE the code
+// lookup — closes the Task 11 review's open minor: a scripted loop can now
+// try at most 20 of the 1,000,000 possible codes per (restaurant, kind)
+// within the code's own 10-minute TTL. The rate-limited response is
+// deliberately IDENTICAL to "wrong code" (same status/body) so a caller
+// gets no oracle telling them which case they hit.
 const GENERIC_ERROR_DA =
   "Koden er forkert eller udløbet. Bed en medarbejder om en ny kode.";
 
-type PairRequestBody = {
-  restaurantSlug?: unknown;
-  kind?: unknown;
-  code?: unknown;
-};
+const pairRequestSchema = z.object({
+  restaurantSlug: z.string().min(1, "Ugyldig forespørgsel."),
+  kind: z.enum(["kiosk", "kds"], { message: "Ugyldig forespørgsel." }),
+  code: z.string().regex(/^\d{6}$/, "Koden skal være 6 cifre."),
+});
 
 export async function POST(request: Request) {
-  let body: PairRequestBody;
+  let json: unknown;
   try {
-    body = (await request.json()) as PairRequestBody;
+    json = await request.json();
   } catch {
     return NextResponse.json({ error: "Ugyldig forespørgsel." }, { status: 400 });
   }
 
-  const { restaurantSlug, kind, code } = body;
-
-  if (
-    typeof restaurantSlug !== "string" ||
-    restaurantSlug.length === 0 ||
-    (kind !== "kiosk" && kind !== "kds") ||
-    typeof code !== "string" ||
-    !/^\d{6}$/.test(code)
-  ) {
-    return NextResponse.json({ error: GENERIC_ERROR_DA }, { status: 400 });
+  const parsed = pairRequestSchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Ugyldig forespørgsel." },
+      { status: 400 }
+    );
   }
 
+  const { restaurantSlug, kind, code } = parsed.data;
   const deviceKind = kind as DeviceKind;
 
   const { data: restaurant } = await supabaseAdmin
@@ -53,6 +60,16 @@ export async function POST(request: Request) {
     .maybeSingle();
 
   if (!restaurant || !restaurant.active) {
+    return NextResponse.json({ error: GENERIC_ERROR_DA }, { status: 400 });
+  }
+
+  // Rate limit BEFORE the code lookup: a rate-limited caller never even
+  // reaches the pairing_code_hash comparison below.
+  const { data: attemptAllowed } = await supabaseAdmin.rpc(
+    "register_pairing_attempt",
+    { p_restaurant_id: restaurant.id, p_kind: deviceKind }
+  );
+  if (attemptAllowed !== true) {
     return NextResponse.json({ error: GENERIC_ERROR_DA }, { status: 400 });
   }
 
