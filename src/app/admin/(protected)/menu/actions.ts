@@ -36,10 +36,11 @@ import {
   computeSortOrderMove,
   toggleActiveState,
 } from "@/lib/admin-menu";
-import { listCategoriesAdmin, listItemsAdmin } from "@/lib/admin-menu-data";
+import { getCategoryAdmin, listCategoriesAdmin, listItemsAdmin } from "@/lib/admin-menu-data";
 
 const GENERIC_ERROR_DA = "Der opstod en fejl — prøv igen.";
 const DUPLICATE_LINK_ERROR_DA = "Denne ingrediens er allerede tilknyttet varen.";
+const CATEGORY_NOT_OURS_ERROR_DA = "Vælg en gyldig kategori.";
 
 /** Every mutation revalidates the kiosk paths that read menu data so
  * customers see changes on next navigation (brief part 4). Route-pattern
@@ -168,6 +169,14 @@ export async function createItemAction(
   });
   if (!parsed.ok) return { error: parsed.error };
 
+  // Review I1: the client-supplied categoryId must belong to the caller's
+  // OWN restaurant — a foreign category id would silently orphan the item
+  // from this restaurant's kiosk. getCategoryAdmin is restaurant-scoped, so
+  // a foreign/unknown id resolves to null. The composite FK added by the
+  // 20260707191500 migration enforces the same invariant at the database.
+  const category = await getCategoryAdmin(supabase, restaurantId, parsed.value.categoryId);
+  if (!category) return { error: CATEGORY_NOT_OURS_ERROR_DA };
+
   const { error } = await supabase.from("items").insert({
     restaurant_id: restaurantId,
     category_id: parsed.value.categoryId,
@@ -201,6 +210,12 @@ export async function updateItemAction(
     sortOrder: str(formData, "sortOrder") || "0",
   });
   if (!parsed.ok) return { error: parsed.error };
+
+  // Review I1: same ownership check as createItemAction — re-parenting an
+  // item into another restaurant's category must be rejected here (and is
+  // also blocked at the database by the composite FK).
+  const category = await getCategoryAdmin(supabase, restaurantId, parsed.value.categoryId);
+  if (!category) return { error: CATEGORY_NOT_OURS_ERROR_DA };
 
   const { error } = await supabase
     .from("items")

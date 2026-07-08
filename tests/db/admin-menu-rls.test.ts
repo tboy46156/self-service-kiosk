@@ -256,6 +256,42 @@ describe("items write RLS (incl. the sold-out toggle)", () => {
     expect(row!.active).toBe(true);
   });
 
+  // -- Task 9 review I1: item<->category same-restaurant integrity ---------
+  // The reviewer live-reproduced re-parenting one's OWN item into ANOTHER
+  // restaurant's category: members_write_items only checks items.restaurant_id
+  // and FK-existence checks bypass RLS on the referenced table, so nothing
+  // stopped a category_id pointing across restaurants (silently orphaning
+  // the item from its own kiosk). The composite FK added by the fix
+  // migration must reject both the update and the insert form at the
+  // database layer, regardless of write path.
+
+  it("I1: member A cannot re-parent their own item into restaurant B's category", async () => {
+    const result = await clientA
+      .from("items")
+      .update({ category_id: fxB.categoryId })
+      .eq("id", fxA.itemId)
+      .eq("restaurant_id", restaurantAId)
+      .select();
+    expect(result.error).not.toBeNull();
+
+    const { data: row } = await admin.from("items").select("category_id").eq("id", fxA.itemId).single();
+    expect(row!.category_id).toBe(fxA.categoryId); // untouched
+  });
+
+  it("I1: member A cannot create an item in their own restaurant with restaurant B's category", async () => {
+    const result = await clientA
+      .from("items")
+      .insert({
+        restaurant_id: restaurantAId, // A's own restaurant — passes RLS
+        category_id: fxB.categoryId, // but B's category — must be rejected
+        name: { da: "Forældreløs", en: "Orphan" },
+        price_ore: 100,
+      })
+      .select();
+    expect(result.data).toBeNull();
+    expect(result.error).not.toBeNull();
+  });
+
   it("anon still cannot write items (regression pin, extends the existing items-only check)", async () => {
     const result = await anon
       .from("items")
