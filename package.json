@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "vitest run --project unit --project component",
     "test:db": "vitest run --project db",
-    "seed:admin": "tsx scripts/seed-admin-user.ts"
+    "seed:admin": "tsx scripts/seed-admin-user.ts",
+    "seed:devices": "tsx scripts/seed-devices.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",

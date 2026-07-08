@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // Clients are built from env vars loaded by tests/setup/db-env.ts.
@@ -6,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+const jwtSecret = new TextEncoder().encode(process.env.SUPABASE_JWT_SECRET!);
 
 const admin: SupabaseClient = createClient(url, serviceRoleKey, {
   auth: { persistSession: false },
@@ -13,6 +15,53 @@ const admin: SupabaseClient = createClient(url, serviceRoleKey, {
 const anon: SupabaseClient = createClient(url, anonKey, {
   auth: { persistSession: false },
 });
+
+// Task 11: create_order now requires a PAIRED KIOSK device claim for the
+// order's restaurant. These helpers mint a paired kiosk device + a
+// device-scoped client per restaurant (memoized on the restaurant id, the
+// promise cached so concurrent callers share one creation) so the create_order
+// tests below exercise the real, now-gated write path. `kioskRpc.rpc(...)`
+// is a drop-in for the old anon create_order call: it reads the restaurant
+// id off the payload and dispatches through that restaurant's kiosk client.
+async function signDeviceToken(deviceId: string, restaurantId: string, kind: "kiosk" | "kds") {
+  return new SignJWT({ role: "device", device_id: deviceId, device_kind: kind, restaurant_id: restaurantId })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("180d")
+    .sign(jwtSecret);
+}
+
+const kioskClientCache = new Map<string, Promise<SupabaseClient>>();
+function kioskFor(restaurantId: string): Promise<SupabaseClient> {
+  let pending = kioskClientCache.get(restaurantId);
+  if (!pending) {
+    pending = (async () => {
+      const { data, error } = await admin
+        .from("devices")
+        .insert({ restaurant_id: restaurantId, kind: "kiosk", name: `kiosk-test-${runId}`, status: "paired" })
+        .select("id")
+        .single();
+      if (error) throw error;
+      const token = await signDeviceToken(data.id as string, restaurantId, "kiosk");
+      return createClient(url, anonKey, {
+        auth: { persistSession: false },
+        accessToken: async () => token,
+      });
+    })();
+    kioskClientCache.set(restaurantId, pending);
+  }
+  return pending;
+}
+
+const kioskRpc = {
+  async rpc(
+    fn: string,
+    args: { payload: { restaurant_id: string } & Record<string, unknown> }
+  ) {
+    const client = await kioskFor(args.payload.restaurant_id);
+    return client.rpc(fn, args);
+  },
+};
 
 // Unique slugs so a crashed previous run can't collide with this one.
 const runId = Date.now().toString(36);
@@ -222,11 +271,17 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await admin.from("restaurants").delete().in("id", [fx.restaurantId, fx2.restaurantId]);
+  // The Trøffel (inactive-item) test calls create_order for the SHARED
+  // demo-burger restaurant, which lazily mints a paired kiosk device there
+  // via kioskFor — and demo-burger is NOT deleted in cleanup (it's seed
+  // data). Delete this run's device so repeated `npm run test:db` runs don't
+  // accumulate stray kiosk devices on the demo restaurant.
+  await admin.from("devices").delete().eq("name", `kiosk-test-${runId}`);
 });
 
 describe("create_order RPC", () => {
   it("happy path: item + paid extra + option delta, quantity 2, correct total and snapshots", async () => {
-    const { data, error } = await anon.rpc("create_order", {
+    const { data, error } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx.restaurantId,
         order_type: "takeaway",
@@ -272,7 +327,7 @@ describe("create_order RPC", () => {
   });
 
   it("removing a removable ingredient: allowed, price unchanged, modification row recorded", async () => {
-    const { data, error } = await anon.rpc("create_order", {
+    const { data, error } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx.restaurantId,
         order_type: "dine_in",
@@ -316,10 +371,10 @@ describe("create_order RPC", () => {
       lines: [{ item_id: fx.itemId, quantity: 1, option_ids: [fx.defaultOptionId] }],
     };
 
-    const { data: first, error: firstErr } = await anon.rpc("create_order", { payload });
+    const { data: first, error: firstErr } = await kioskRpc.rpc("create_order", { payload });
     expect(firstErr).toBeNull();
 
-    const { data: second, error: secondErr } = await anon.rpc("create_order", { payload });
+    const { data: second, error: secondErr } = await kioskRpc.rpc("create_order", { payload });
     expect(secondErr).toBeNull();
 
     expect(second.order_id).toBe(first.order_id);
@@ -336,7 +391,7 @@ describe("create_order RPC", () => {
   });
 
   it("daily numbering: two orders in the same restaurant get numbers 1 and 2; a second restaurant starts at 1 independently", async () => {
-    const { data: first, error: firstErr } = await anon.rpc("create_order", {
+    const { data: first, error: firstErr } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx2.restaurantId,
         order_type: "takeaway",
@@ -347,7 +402,7 @@ describe("create_order RPC", () => {
     expect(firstErr).toBeNull();
     expect(first.order_number).toBe(1);
 
-    const { data: second, error: secondErr } = await anon.rpc("create_order", {
+    const { data: second, error: secondErr } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx2.restaurantId,
         order_type: "takeaway",
@@ -400,7 +455,7 @@ describe("create_order RPC", () => {
       // Fire the same request 8 times concurrently: some will race past the
       // fast-path select and hit the unique_violation fallback.
       const results = await Promise.all(
-        Array.from({ length: 8 }, () => anon.rpc("create_order", { payload }))
+        Array.from({ length: 8 }, () => kioskRpc.rpc("create_order", { payload }))
       );
       for (const r of results) {
         expect(r.error).toBeNull();
@@ -408,7 +463,7 @@ describe("create_order RPC", () => {
         expect(r.data.order_number).toBe(1);
       }
 
-      const { data: followUp, error: fuErr } = await anon.rpc("create_order", {
+      const { data: followUp, error: fuErr } = await kioskRpc.rpc("create_order", {
         payload: {
           restaurant_id: restaurant!.id,
           order_type: "takeaway",
@@ -424,7 +479,7 @@ describe("create_order RPC", () => {
   });
 
   it("rejects an order that skips a required option group", async () => {
-    const { data, error } = await anon.rpc("create_order", {
+    const { data, error } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx.restaurantId,
         order_type: "takeaway",
@@ -438,7 +493,7 @@ describe("create_order RPC", () => {
   });
 
   it("rejects an inactive item (seeded Trøffel Burger)", async () => {
-    const { data, error } = await anon.rpc("create_order", {
+    const { data, error } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: demoBurgerRestaurantId,
         order_type: "takeaway",
@@ -452,7 +507,7 @@ describe("create_order RPC", () => {
   });
 
   it("rejects removing a non-removable ingredient", async () => {
-    const { data, error } = await anon.rpc("create_order", {
+    const { data, error } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx.restaurantId,
         order_type: "takeaway",
@@ -472,7 +527,7 @@ describe("create_order RPC", () => {
   });
 
   it("rejects an option from another item's option group", async () => {
-    const { data, error } = await anon.rpc("create_order", {
+    const { data, error } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx.restaurantId,
         order_type: "takeaway",
@@ -492,7 +547,7 @@ describe("create_order RPC", () => {
   });
 
   it("rejects two options from the same single-select group", async () => {
-    const { data, error } = await anon.rpc("create_order", {
+    const { data, error } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx.restaurantId,
         order_type: "takeaway",
@@ -512,7 +567,7 @@ describe("create_order RPC", () => {
   });
 
   it("rejects quantity 0 and negative quantity", async () => {
-    const { data: zeroData, error: zeroErr } = await anon.rpc("create_order", {
+    const { data: zeroData, error: zeroErr } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx.restaurantId,
         order_type: "takeaway",
@@ -524,7 +579,7 @@ describe("create_order RPC", () => {
     expect(zeroErr).not.toBeNull();
     expect(zeroErr!.message).toMatch(/invalid_quantity/);
 
-    const { data: negData, error: negErr } = await anon.rpc("create_order", {
+    const { data: negData, error: negErr } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx.restaurantId,
         order_type: "takeaway",
@@ -538,7 +593,7 @@ describe("create_order RPC", () => {
   });
 
   it("rejects an item that belongs to a different restaurant than the one specified", async () => {
-    const { data, error } = await anon.rpc("create_order", {
+    const { data, error } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx.restaurantId,
         order_type: "takeaway",
@@ -552,7 +607,7 @@ describe("create_order RPC", () => {
   });
 
   it("rejects an item whose category is inactive", async () => {
-    const { data, error } = await anon.rpc("create_order", {
+    const { data, error } = await kioskRpc.rpc("create_order", {
       payload: {
         restaurant_id: fx.restaurantId,
         order_type: "takeaway",
@@ -606,17 +661,17 @@ describe("security: anon cannot write orders directly", () => {
     expect(error!.code).toBe("42501");
   });
 
-  it("anon can select orders directly, but only within Task 7's RLS scope", async () => {
-    // Superseded by Task 7 (KDS realtime board): anon now has a real SELECT
-    // grant + a narrow RLS policy (today's non-completed orders, any
-    // restaurant — documented v1 tradeoff), so this table is no longer
-    // completely closed to anon reads the way order_daily_counters still is.
-    // The full RLS-scope matrix (today/non-completed/cross-restaurant/
-    // completed-hides-again) is covered by tests/db/kds.test.ts; this test
-    // just pins that the old "zero access" behavior is gone on purpose.
+  it("anon can no longer select orders directly (Task 11 closed the Task 7 anon-read window)", async () => {
+    // Task 11 re-closed the deliberately-open Task 7 anon-read surface: the
+    // anon SELECT grant on orders was REVOKED and the anon RLS policy
+    // dropped, replaced by a device-role-only (paired KDS) policy. So a
+    // plain anon client is back to zero access — now at the grant level
+    // (42501), the same wall order_daily_counters has always had. The
+    // device-scoped read matrix is covered by tests/db/devices.test.ts.
     const { data, error } = await anon.from("orders").select("id").eq("restaurant_id", fx.restaurantId);
-    expect(error).toBeNull();
-    expect(data).not.toBeNull();
+    expect(error).not.toBeNull();
+    expect(error!.code).toBe("42501");
+    expect(data).toBeNull();
   });
 
   it("anon still cannot update or delete orders directly (writes only via the RPCs)", async () => {
@@ -627,8 +682,8 @@ describe("security: anon cannot write orders directly", () => {
       .limit(1)
       .single();
 
-    // Task 7 only granted SELECT to anon on orders — no UPDATE/DELETE grant
-    // was added, so both fail at the grant level (42501), same as before.
+    // Anon has no UPDATE/DELETE grant on orders (and after Task 11, no
+    // SELECT either), so both fail at the grant level (42501).
     const { error: updateErr } = await anon
       .from("orders")
       .update({ status: "completed" })

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase/client";
+import { createDeviceClient } from "@/lib/supabase/device-client";
 import { useCartStore } from "@/lib/cart-store";
 import { computeLineTotalOre, formatPriceOre } from "@/lib/cart";
 import { buildCreateOrderPayload, mapOrderErrorToDanish } from "@/lib/checkout";
@@ -27,6 +27,11 @@ const ORDER_TYPE_LABEL_DA: Record<"dine_in" | "takeaway", string> = {
 
 export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
   const router = useRouter();
+  // Task 11: create_order() now requires a paired KIOSK device claim — the
+  // shared anon client (Task 6) no longer has any grant to call it at all.
+  // Memoized on `slug` so the same client/channel-less REST client persists
+  // across re-renders instead of being rebuilt every render.
+  const deviceClient = useMemo(() => createDeviceClient("kiosk", slug), [slug]);
   const orderType = useCartStore((state) => state.orderType);
   const lines = useCartStore((state) => state.lines);
   const clear = useCartStore((state) => state.clear);
@@ -104,7 +109,7 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
     let data: CreateOrderResult | null = null;
     let error: { message: string } | null = null;
     try {
-      ({ data, error } = (await supabase.rpc("create_order", { payload })) as {
+      ({ data, error } = (await deviceClient.rpc("create_order", { payload })) as {
         data: CreateOrderResult | null;
         error: { message: string } | null;
       });

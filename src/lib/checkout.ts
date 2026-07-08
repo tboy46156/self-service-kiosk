@@ -69,6 +69,12 @@ const ERROR_MESSAGES_DA: Record<string, string> = {
   invalid_idempotency_key: "Der opstod en fejl — prøv igen.",
   invalid_restaurant: "Der opstod en fejl — prøv igen.",
   empty_order: "Kurven er tom.",
+  // Task 11: create_order() rejects a missing/invalid/revoked kiosk device
+  // claim with this error. The pairing gate should prevent this screen
+  // from ever being reachable without a valid token, but a device revoked
+  // mid-session (or a stale localStorage token) can still surface it.
+  device_not_authorized:
+    "Denne enhed er ikke længere godkendt. Genstart kiosken for at parre den igen.",
 };
 
 const FALLBACK_ERROR_DA =

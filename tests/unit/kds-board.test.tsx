@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { KdsBoard } from "@/app/kds/[slug]/kds-board";
 import type { KitchenOrder } from "@/lib/kds";
 
@@ -41,12 +42,13 @@ let handlers: Handler[];
 const removeChannel = vi.fn();
 const channelFn = vi.fn();
 
-vi.mock("@/lib/supabase/client", () => ({
-  supabase: {
-    channel: (...args: unknown[]) => channelFn(...args),
-    removeChannel: (...args: unknown[]) => removeChannel(...args),
-  },
-}));
+// Task 11: the board now runs on a device-scoped client passed in as a prop
+// (built by KdsDeviceGate via createDeviceClient), rather than importing the
+// shared anon singleton. The test supplies this fake client directly.
+const fakeClient = {
+  channel: (...args: unknown[]) => channelFn(...args),
+  removeChannel: (...args: unknown[]) => removeChannel(...args),
+} as unknown as SupabaseClient;
 
 function makeOrder(overrides: Partial<KitchenOrder> = {}): KitchenOrder {
   return {
@@ -82,7 +84,7 @@ describe("KdsBoard", () => {
   it("loads today's orders and renders them in the Nye column", async () => {
     fetchTodaysOpenOrders.mockResolvedValue([makeOrder()]);
 
-    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" />);
+    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" client={fakeClient} />);
 
     await waitFor(() => expect(screen.getByTestId("column-nye")).toBeInTheDocument());
     expect(screen.getByText("#7")).toBeInTheDocument();
@@ -91,7 +93,7 @@ describe("KdsBoard", () => {
   });
 
   it("subscribes to postgres_changes filtered on this restaurant", async () => {
-    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" />);
+    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" client={fakeClient} />);
 
     await waitFor(() => expect(channelFn).toHaveBeenCalledWith("kds-orders-r1"));
     expect(handlers.map((h) => h.event)).toEqual(expect.arrayContaining(["INSERT", "UPDATE"]));
@@ -105,7 +107,7 @@ describe("KdsBoard", () => {
     advanceOrderStatus.mockResolvedValue({ ok: true, status: "in_progress" });
     const user = userEvent.setup();
 
-    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" />);
+    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" client={fakeClient} />);
     await waitFor(() => expect(screen.getByTestId("column-nye")).toHaveTextContent("#7"));
 
     await user.click(screen.getByTestId("order-card"));
@@ -124,7 +126,7 @@ describe("KdsBoard", () => {
     advanceOrderStatus.mockResolvedValue({ ok: true, status: "completed" });
     const user = userEvent.setup();
 
-    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" />);
+    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" client={fakeClient} />);
     await waitFor(() => expect(screen.getByTestId("column-klar")).toHaveTextContent("#7"));
 
     await user.click(screen.getByTestId("order-card"));
@@ -139,7 +141,7 @@ describe("KdsBoard", () => {
     fetchTodaysOpenOrders.mockResolvedValueOnce([reconciled]);
     const user = userEvent.setup();
 
-    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" />);
+    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" client={fakeClient} />);
     await waitFor(() => expect(screen.getByTestId("column-nye")).toHaveTextContent("#7"));
 
     await user.click(screen.getByTestId("order-card"));
@@ -149,7 +151,7 @@ describe("KdsBoard", () => {
   });
 
   it("a realtime INSERT event fetches the full order and adds it to the board", async () => {
-    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" />);
+    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" client={fakeClient} />);
     await waitFor(() => expect(handlers.length).toBeGreaterThan(0));
 
     const inserted = makeOrder({ id: "order-9", orderNumber: 9 });
@@ -164,7 +166,7 @@ describe("KdsBoard", () => {
 
   it("a realtime UPDATE event patches an already-loaded order's status without refetching lines", async () => {
     fetchTodaysOpenOrders.mockResolvedValue([makeOrder({ status: "paid" })]);
-    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" />);
+    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" client={fakeClient} />);
     await waitFor(() => expect(screen.getByTestId("column-nye")).toHaveTextContent("#7"));
 
     const updateHandler = handlers.find((h) => h.event === "UPDATE")!;
@@ -175,12 +177,12 @@ describe("KdsBoard", () => {
   });
 
   it("shows the muted-until-tap indicator until the first pointer interaction", async () => {
-    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" />);
+    render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" client={fakeClient} />);
     await waitFor(() => expect(screen.getByTestId("audio-muted-indicator")).toBeInTheDocument());
   });
 
   it("removes its realtime channel on unmount", async () => {
-    const { unmount } = render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" />);
+    const { unmount } = render(<KdsBoard restaurantId="r1" restaurantName="Demo Burger" client={fakeClient} />);
     await waitFor(() => expect(channelFn).toHaveBeenCalled());
 
     unmount();

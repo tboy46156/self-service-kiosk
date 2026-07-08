@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { supabase } from "@/lib/supabase/client";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   advanceOrderStatus,
   fetchOrderWithLines,
@@ -22,6 +22,10 @@ import {
 type KdsBoardProps = {
   restaurantId: string;
   restaurantName: string;
+  // Task 11: caller-supplied so the board runs on a device-scoped client
+  // (advance_order_status/orders reads now require a paired KDS device
+  // claim) instead of importing the shared anon singleton directly.
+  client: SupabaseClient;
 };
 
 const AGE_TICK_MS = 1000;
@@ -37,7 +41,7 @@ const AGE_TICK_MS = 1000;
  * dedupe/out-of-order/removal-on-completed behavior is identical for both
  * the initial catch-up and every live event afterwards.
  */
-export function KdsBoard({ restaurantId, restaurantName }: KdsBoardProps) {
+export function KdsBoard({ restaurantId, restaurantName, client }: KdsBoardProps) {
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -57,7 +61,7 @@ export function KdsBoard({ restaurantId, restaurantName }: KdsBoardProps) {
   // to set it again here — only the completion path needs to flip it back.
   useEffect(() => {
     let cancelled = false;
-    fetchTodaysOpenOrders(supabase, restaurantId).then((initial) => {
+    fetchTodaysOpenOrders(client, restaurantId).then((initial) => {
       if (!cancelled) {
         setOrders(initial);
         setLoading(false);
@@ -66,23 +70,23 @@ export function KdsBoard({ restaurantId, restaurantName }: KdsBoardProps) {
     return () => {
       cancelled = true;
     };
-  }, [restaurantId]);
+  }, [restaurantId, client]);
 
   // Realtime subscription.
   useEffect(() => {
     async function refetch() {
-      const fresh = await fetchTodaysOpenOrders(supabase, restaurantId);
+      const fresh = await fetchTodaysOpenOrders(client, restaurantId);
       setOrders(fresh);
     }
 
-    const channel = supabase
+    const channel = client
       .channel(`kds-orders-${restaurantId}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "orders", filter: `restaurant_id=eq.${restaurantId}` },
         async (payload) => {
           const newRow = payload.new as { id: string };
-          const full = await fetchOrderWithLines(supabase, restaurantId, newRow.id);
+          const full = await fetchOrderWithLines(client, restaurantId, newRow.id);
           if (!full) return;
           setOrders((prev) => applyKitchenOrderEvent(prev, full));
           if (audioUnlockedRef.current) {
@@ -123,9 +127,9 @@ export function KdsBoard({ restaurantId, restaurantName }: KdsBoardProps) {
       });
 
     return () => {
-      supabase.removeChannel(channel);
+      client.removeChannel(channel);
     };
-  }, [restaurantId]);
+  }, [restaurantId, client]);
 
   function unlockAudio() {
     if (audioUnlockedRef.current) return;
@@ -160,7 +164,7 @@ export function KdsBoard({ restaurantId, restaurantName }: KdsBoardProps) {
     // Optimistic UI: move the card immediately.
     setOrders((prev) => applyKitchenOrderEvent(prev, { ...order, status: target }));
 
-    const result = await advanceOrderStatus(supabase, {
+    const result = await advanceOrderStatus(client, {
       orderId: order.id,
       restaurantId,
       fromStatus,
@@ -169,7 +173,7 @@ export function KdsBoard({ restaurantId, restaurantName }: KdsBoardProps) {
     if (!result.ok) {
       // Reconcile with server truth (another tablet may have already
       // advanced/completed this order, or its status was otherwise stale).
-      const fresh = await fetchTodaysOpenOrders(supabase, restaurantId);
+      const fresh = await fetchTodaysOpenOrders(client, restaurantId);
       setOrders(fresh);
     }
   }

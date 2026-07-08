@@ -11,8 +11,11 @@ vi.mock("next/navigation", () => ({
 }));
 
 const rpc = vi.fn();
-vi.mock("@/lib/supabase/client", () => ({
-  supabase: { rpc: (...args: unknown[]) => rpc(...args) },
+// Task 11: CheckoutView now builds a device-scoped client per render via
+// createDeviceClient("kiosk", slug) instead of importing the shared anon
+// singleton — mock that factory instead.
+vi.mock("@/lib/supabase/device-client", () => ({
+  createDeviceClient: () => ({ rpc: (...args: unknown[]) => rpc(...args) }),
 }));
 
 function makeLine(overrides: Partial<CartLine> = {}): CartLine {

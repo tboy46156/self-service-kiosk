@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildCreateOrderPayload } from "@/lib/checkout";
 import type { CartLine } from "@/lib/cart";
@@ -6,16 +7,15 @@ import type { CartLine } from "@/lib/cart";
 // Exercises the actual Task 6 cart -> RPC mapping (src/lib/checkout.ts)
 // against the live local Supabase stack, the same pattern as
 // tests/db/orders.test.ts: service-role client seeds/cleans up a throwaway
-// restaurant, anon client is the one that calls the RPC (mirroring what the
-// kiosk's browser client actually does).
+// restaurant. Task 11: create_order now requires a PAIRED KIOSK device
+// claim, so the RPC is called through a device-scoped client (`kiosk`) —
+// mirroring what the kiosk's browser client actually does after pairing.
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+const jwtSecret = new TextEncoder().encode(process.env.SUPABASE_JWT_SECRET!);
 
 const admin: SupabaseClient = createClient(url, serviceRoleKey, {
-  auth: { persistSession: false },
-});
-const anon: SupabaseClient = createClient(url, anonKey, {
   auth: { persistSession: false },
 });
 
@@ -25,6 +25,7 @@ describe("checkout: cart -> create_order RPC mapping (live stack)", () => {
   let restaurantId: string;
   let itemId: string;
   let optionId: string;
+  let kiosk: SupabaseClient; // paired kiosk device client for this restaurant
 
   beforeAll(async () => {
     const { data: restaurant, error: rErr } = await admin
@@ -74,6 +75,26 @@ describe("checkout: cart -> create_order RPC mapping (live stack)", () => {
       .single();
     if (optErr) throw optErr;
     optionId = option.id as string;
+
+    // Pair a kiosk device for this restaurant and build a device-scoped
+    // client (the only way create_order can be called after Task 11).
+    const { data: device, error: devErr } = await admin
+      .from("devices")
+      .insert({ restaurant_id: restaurantId, kind: "kiosk", name: `checkout-kiosk-${runId}`, status: "paired" })
+      .select("id")
+      .single();
+    if (devErr) throw devErr;
+    const token = await new SignJWT({
+      role: "device",
+      device_id: device.id as string,
+      device_kind: "kiosk",
+      restaurant_id: restaurantId,
+    })
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuedAt()
+      .setExpirationTime("180d")
+      .sign(jwtSecret);
+    kiosk = createClient(url, anonKey, { auth: { persistSession: false }, accessToken: async () => token });
   });
 
   afterAll(async () => {
@@ -103,7 +124,7 @@ describe("checkout: cart -> create_order RPC mapping (live stack)", () => {
       lines: [makeLine({ quantity: 2 })],
     });
 
-    const { data, error } = await anon.rpc("create_order", { payload });
+    const { data, error } = await kiosk.rpc("create_order", { payload });
     expect(error).toBeNull();
     expect(data.total_ore).toBe(9000); // 4500 * 2
     expect(data.status).toBe("paid");
@@ -131,8 +152,8 @@ describe("checkout: cart -> create_order RPC mapping (live stack)", () => {
     });
 
     const [first, second] = await Promise.all([
-      anon.rpc("create_order", { payload }),
-      anon.rpc("create_order", { payload }),
+      kiosk.rpc("create_order", { payload }),
+      kiosk.rpc("create_order", { payload }),
     ]);
 
     expect(first.error).toBeNull();

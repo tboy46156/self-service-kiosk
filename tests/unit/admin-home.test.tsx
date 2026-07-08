@@ -44,14 +44,14 @@ describe("AdminHomePage", () => {
     expect(screen.getByRole("link", { name: /Indstillinger/i })).toHaveAttribute("href", "/admin/settings");
   });
 
-  it("shows a disabled placeholder for Enheder (Task 11 not built yet)", () => {
+  it("links Enheder to /admin/enheder (Task 11 built)", () => {
     render(
       <AdminRestaurantProvider value={{ restaurantId: "r1", restaurantName: "Demo Burger", role: "owner" }}>
         <AdminHomePage />
       </AdminRestaurantProvider>
     );
 
-    expect(screen.getByRole("button", { name: /Enheder/i })).toBeDisabled();
+    expect(screen.getByRole("link", { name: /Enheder/i })).toHaveAttribute("href", "/admin/enheder");
   });
 
   it("has a logout button", () => {
