@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "vitest run --project unit --project component",
     "test:db": "vitest run --project db",
+    "test:e2e": "playwright test",
     "seed:admin": "tsx scripts/seed-admin-user.ts",
     "seed:devices": "tsx scripts/seed-devices.ts"
   },

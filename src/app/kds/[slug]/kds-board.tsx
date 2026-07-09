@@ -85,57 +85,92 @@ export function KdsBoard({ restaurantId, restaurantName, client }: KdsBoardProps
       setOrders(fresh);
     }
 
-    const channel = client
-      .channel(`kds-orders-${restaurantId}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "orders", filter: `restaurant_id=eq.${restaurantId}` },
-        async (payload) => {
-          const newRow = payload.new as { id: string };
-          const full = await fetchOrderWithLines(client, restaurantId, newRow.id);
-          if (!full) return;
-          setOrders((prev) => applyKitchenOrderEvent(prev, full));
-          if (audioUnlockedRef.current) {
-            const audio = audioRef.current;
-            if (audio) {
-              audio.currentTime = 0;
-              Promise.resolve(audio.play()).catch(() => {});
+    // Track the channel across the async setup so the cleanup can tear it
+    // down even if the component unmounts before setAuth resolves.
+    let channel: ReturnType<SupabaseClient["channel"]> | null = null;
+    let cancelled = false;
+
+    async function subscribe() {
+      // Task 13 fix (discovered by the kiosk→KDS e2e): apply the paired
+      // DEVICE JWT to the realtime socket BEFORE joining the channel.
+      //
+      // The board runs on a device-scoped client (createDeviceClient) whose
+      // token is supplied via the async `accessToken` callback. supabase-js
+      // only stamps `access_token` into a channel's join payload if the
+      // socket's token is ALREADY resolved at `.subscribe()` time
+      // (RealtimeChannel.subscribe reads socket.accessTokenValue
+      // synchronously). Since the callback is async, `.subscribe()` normally
+      // races ahead of it and the join goes out with NO token — so Realtime
+      // authorizes the postgres_changes subscription as the anon apikey
+      // role, which (correctly, since Task 11 closed the anon surface) has
+      // no SELECT on `orders`. Realtime's subscription_check_filters then
+      // rejects the filter with "invalid column for filter restaurant_id"
+      // and the board silently receives NO live updates (no CHANNEL_ERROR
+      // is surfaced, so the reconnect path never fires either).
+      //
+      // Awaiting setAuth() here resolves the accessToken callback and
+      // populates socket.accessTokenValue first, so the join carries the
+      // device JWT and the subscription authorizes as the `device` role
+      // (which does have the scoped SELECT). Optional-chained so the
+      // component tests' minimal fake client (no `.realtime`) still works.
+      await client.realtime?.setAuth();
+      if (cancelled) return;
+
+      channel = client
+        .channel(`kds-orders-${restaurantId}`)
+        .on(
+          "postgres_changes",
+          { event: "INSERT", schema: "public", table: "orders", filter: `restaurant_id=eq.${restaurantId}` },
+          async (payload) => {
+            const newRow = payload.new as { id: string };
+            const full = await fetchOrderWithLines(client, restaurantId, newRow.id);
+            if (!full) return;
+            setOrders((prev) => applyKitchenOrderEvent(prev, full));
+            if (audioUnlockedRef.current) {
+              const audio = audioRef.current;
+              if (audio) {
+                audio.currentTime = 0;
+                Promise.resolve(audio.play()).catch(() => {});
+              }
             }
           }
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders", filter: `restaurant_id=eq.${restaurantId}` },
-        (payload) => {
-          const newRow = payload.new as { id: string; status: string };
-          const { status } = newRow;
-          if (!isKitchenOrderStatus(status)) return;
-          setOrders((prev) => {
-            const existing = prev.find((o) => o.id === newRow.id);
-            // Not loaded locally (e.g. event arrived before the initial
-            // fetch resolved) — nothing to merge lines onto; a reconnect
-            // refetch (below) or the next full page load recovers it.
-            if (!existing) return prev;
-            return applyKitchenOrderEvent(prev, { ...existing, status });
-          });
-        }
-      )
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          setConnectionState("connected");
-          if (wasDisconnectedRef.current) {
-            wasDisconnectedRef.current = false;
-            refetch();
+        )
+        .on(
+          "postgres_changes",
+          { event: "UPDATE", schema: "public", table: "orders", filter: `restaurant_id=eq.${restaurantId}` },
+          (payload) => {
+            const newRow = payload.new as { id: string; status: string };
+            const { status } = newRow;
+            if (!isKitchenOrderStatus(status)) return;
+            setOrders((prev) => {
+              const existing = prev.find((o) => o.id === newRow.id);
+              // Not loaded locally (e.g. event arrived before the initial
+              // fetch resolved) — nothing to merge lines onto; a reconnect
+              // refetch (below) or the next full page load recovers it.
+              if (!existing) return prev;
+              return applyKitchenOrderEvent(prev, { ...existing, status });
+            });
           }
-        } else if (status === "CLOSED" || status === "TIMED_OUT" || status === "CHANNEL_ERROR") {
-          wasDisconnectedRef.current = true;
-          setConnectionState("disconnected");
-        }
-      });
+        )
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") {
+            setConnectionState("connected");
+            if (wasDisconnectedRef.current) {
+              wasDisconnectedRef.current = false;
+              refetch();
+            }
+          } else if (status === "CLOSED" || status === "TIMED_OUT" || status === "CHANNEL_ERROR") {
+            wasDisconnectedRef.current = true;
+            setConnectionState("disconnected");
+          }
+        });
+    }
+
+    subscribe();
 
     return () => {
-      client.removeChannel(channel);
+      cancelled = true;
+      if (channel) client.removeChannel(channel);
     };
   }, [restaurantId, client]);
 
