@@ -112,6 +112,69 @@ describe("create_order rate limiting (per paired kiosk device)", () => {
     });
     expect(error).toBeNull();
   });
+
+  // Review FIX (Task 12): idempotency MUST win over the rate limiter. A
+  // replay of an ALREADY-succeeded idempotency key must return the original
+  // order, never `rate_limited` — even when the device is currently over its
+  // rate limit. Otherwise the core invariant "a retry of an already-placed
+  // order always returns that same order" breaks the moment a busy kiosk is
+  // rate-limited and a customer's network retry lands.
+  it("a replay of an already-succeeded key returns the ORIGINAL order even when the device is over its rate limit", async () => {
+    const local = await seedRestaurant("replay");
+    restaurantIds.push(local.restaurantId);
+    const deviceId = await makeDevice(local.restaurantId, "kiosk");
+    const token = await signDeviceToken(deviceId, local.restaurantId, "kiosk");
+    const client = deviceClient(token);
+
+    // Order #1 with a key we'll replay later.
+    const firstKey = `rl-replay-first-${runId}`;
+    const { data: firstData, error: firstError } = await client.rpc("create_order", {
+      payload: {
+        restaurant_id: local.restaurantId,
+        order_type: "takeaway",
+        idempotency_key: firstKey,
+        lines: [{ item_id: local.itemId, quantity: 1 }],
+      },
+    });
+    expect(firstError).toBeNull();
+    const originalOrderId = firstData.order_id as string;
+
+    // Fill the rest of the window (orders 2..20), then confirm the device is
+    // now genuinely over the limit with a brand-new key (order 21 -> denied).
+    for (let i = 1; i < 20; i++) {
+      const { error } = await client.rpc("create_order", {
+        payload: {
+          restaurant_id: local.restaurantId,
+          order_type: "takeaway",
+          idempotency_key: `rl-replay-fill-${runId}-${i}`,
+          lines: [{ item_id: local.itemId, quantity: 1 }],
+        },
+      });
+      expect(error).toBeNull();
+    }
+    const { error: overLimitError } = await client.rpc("create_order", {
+      payload: {
+        restaurant_id: local.restaurantId,
+        order_type: "takeaway",
+        idempotency_key: `rl-replay-new-${runId}`,
+        lines: [{ item_id: local.itemId, quantity: 1 }],
+      },
+    });
+    expect(overLimitError?.message).toContain("rate_limited");
+
+    // Now replay the FIRST key while over the limit — must short-circuit to
+    // the original order, not fail with rate_limited.
+    const { data: replayData, error: replayError } = await client.rpc("create_order", {
+      payload: {
+        restaurant_id: local.restaurantId,
+        order_type: "takeaway",
+        idempotency_key: firstKey,
+        lines: [{ item_id: local.itemId, quantity: 1 }],
+      },
+    });
+    expect(replayError).toBeNull();
+    expect(replayData.order_id).toBe(originalOrderId);
+  }, 30000);
 });
 
 describe("register_pairing_attempt (pairing endpoint brute-force limiter)", () => {
