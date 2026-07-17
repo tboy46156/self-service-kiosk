@@ -23,8 +23,8 @@ export function LanguageToggle() {
         aria-pressed={active}
         className={`rounded-full px-5 py-2 text-lg font-semibold transition-colors ${
           active
-            ? "bg-amber-500 text-zinc-950"
-            : "bg-zinc-800 text-zinc-300"
+            ? "bg-brand-amber text-charcoal"
+            : "bg-white/10 text-cream-dim"
         }`}
       >
         {flag} {t(value, `start.langToggle.${value}` as const)}

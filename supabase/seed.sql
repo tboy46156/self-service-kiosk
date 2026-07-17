@@ -34,7 +34,7 @@ declare
   v_group_size_water uuid;
 begin
   insert into restaurants (slug, name, active)
-  values ('demo-burger', 'Demo Burger', true)
+  values ('demo-burger', 'Burger Palace', true)
   returning id into v_restaurant_id;
 
   -- Categories

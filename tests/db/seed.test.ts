@@ -25,7 +25,7 @@ describe("demo seed data (Demo Burger)", () => {
       .single();
     expect(error).toBeNull();
     expect(data?.active).toBe(true);
-    expect(data?.name).toBe("Demo Burger");
+    expect(data?.name).toBe("Burger Palace");
     restaurantId = data!.id;
   });
 

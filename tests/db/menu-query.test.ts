@@ -22,7 +22,7 @@ describe("menu query layer against the seeded Demo Burger restaurant", () => {
   it("getRestaurantBySlug finds the active seeded restaurant", async () => {
     const restaurant = await getRestaurantBySlug(anon, "demo-burger");
     expect(restaurant).not.toBeNull();
-    expect(restaurant?.nameDa).toBe("Demo Burger");
+    expect(restaurant?.nameDa).toBe("Burger Palace");
     expect(restaurant?.active).toBe(true);
   });
 

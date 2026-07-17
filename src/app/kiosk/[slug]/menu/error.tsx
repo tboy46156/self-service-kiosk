@@ -30,14 +30,14 @@ export default function MenuError({
   }, [error]);
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6 p-8 text-center">
-      <p className="text-xl font-medium text-zinc-700 dark:text-zinc-200">
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 bg-cream p-8 text-center text-charcoal">
+      <p className="text-xl font-semibold text-charcoal/70">
         {t(locale, "menu.loadError")}
       </p>
       <button
         type="button"
         onClick={reset}
-        className="rounded-2xl bg-amber-500 px-10 py-6 text-xl font-semibold text-zinc-950 active:scale-95"
+        className="rounded-2xl bg-brand-amber px-10 py-6 text-xl font-bold text-charcoal active:scale-95"
       >
         {t(locale, "menu.retry")}
       </button>

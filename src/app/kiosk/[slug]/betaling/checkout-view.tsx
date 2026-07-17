@@ -87,11 +87,13 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
 
   if (lines.length === 0 || !orderType) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-8 p-8 text-center">
-        <h1 className="text-3xl font-semibold">{t(locale, "basket.empty")}</h1>
+      <div className="flex flex-1 flex-col items-center justify-center gap-8 bg-cream p-8 text-center text-charcoal">
+        <h1 className="font-display text-3xl uppercase tracking-tight">
+          {t(locale, "basket.empty")}
+        </h1>
         <Link
           href={`/kiosk/${slug}/menu`}
-          className="rounded-2xl bg-amber-500 px-10 py-6 text-xl font-semibold text-zinc-950 active:scale-95"
+          className="rounded-2xl bg-brand-amber px-10 py-6 text-xl font-bold text-charcoal active:scale-95"
         >
           {t(locale, "basket.backToMenu")}
         </Link>
@@ -191,24 +193,29 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-8 p-8">
-      <h1 className="text-3xl font-bold">{t(locale, "checkout.heading")}</h1>
-      <p className="text-lg text-zinc-600 dark:text-zinc-400">
+    <div className="flex flex-1 flex-col gap-8 bg-cream p-8 text-charcoal">
+      <h1 className="font-display text-3xl uppercase tracking-tight">
+        {t(locale, "checkout.heading")}
+      </h1>
+      <p className="text-lg font-semibold text-charcoal/70">
         {orderType === "dine_in" ? t(locale, "orderType.dineIn") : t(locale, "orderType.takeaway")}
       </p>
-      <p className="text-2xl font-semibold" data-testid="checkout-total">
+      <p
+        className="font-display text-6xl tracking-tight text-brand-amber-dark sm:text-7xl"
+        data-testid="checkout-total"
+      >
         {formatPriceOre(totalOre)}
       </p>
 
       {errorMessage && (
         <div
           role="alert"
-          className="flex flex-col gap-4 rounded-2xl border border-red-400 bg-red-50 p-6 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100"
+          className="flex flex-col gap-4 rounded-2xl border-2 border-red-400 bg-red-50 p-6 text-red-900"
         >
           <p>{errorMessage}</p>
           <Link
             href={`/kiosk/${slug}/menu`}
-            className="self-start rounded-xl border border-red-400 px-4 py-2 text-sm font-semibold dark:border-red-800"
+            className="self-start rounded-xl border-2 border-red-400 px-4 py-2 text-sm font-semibold"
           >
             {t(locale, "checkout.goToMenu")}
           </Link>
@@ -220,7 +227,7 @@ export function CheckoutView({ slug, restaurantId }: CheckoutViewProps) {
         onClick={handlePay}
         disabled={busy}
         data-testid="pay-button"
-        className="rounded-2xl bg-amber-500 px-10 py-8 text-2xl font-semibold text-zinc-950 active:scale-95 disabled:opacity-50"
+        className="mt-auto rounded-2xl bg-brand-amber px-10 py-8 text-2xl font-bold text-charcoal uppercase active:scale-95 disabled:opacity-50"
       >
         {busy
           ? retryAttempt > 0

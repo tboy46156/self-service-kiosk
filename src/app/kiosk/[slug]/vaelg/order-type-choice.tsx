@@ -21,24 +21,34 @@ export function OrderTypeChoice({ slug }: OrderTypeChoiceProps) {
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-12 p-8 text-center">
-      <h2 className="text-3xl font-semibold sm:text-4xl">
+    <div className="flex flex-1 flex-col items-center justify-center gap-14 bg-cream p-8 text-center text-charcoal">
+      <h2 className="font-display text-4xl uppercase tracking-tight sm:text-5xl">
         {t(locale, "choice.heading")}
       </h2>
-      <div className="flex flex-col gap-6 sm:flex-row">
+      <div className="flex w-full max-w-3xl flex-col gap-6 sm:flex-row">
         <button
           type="button"
           onClick={() => choose("dine_in")}
-          className="rounded-3xl bg-zinc-900 px-16 py-12 text-2xl font-semibold text-white transition-transform active:scale-95 dark:bg-white dark:text-zinc-900"
+          className="flex flex-1 flex-col items-center gap-4 rounded-3xl bg-charcoal px-10 py-16 text-white shadow-lg transition-transform active:scale-95"
         >
-          {t(locale, "choice.dineIn")}
+          <span aria-hidden="true" className="text-6xl">
+            🍽️
+          </span>
+          <span className="text-2xl font-bold uppercase tracking-wide sm:text-3xl">
+            {t(locale, "choice.dineIn")}
+          </span>
         </button>
         <button
           type="button"
           onClick={() => choose("takeaway")}
-          className="rounded-3xl bg-amber-500 px-16 py-12 text-2xl font-semibold text-zinc-950 transition-transform active:scale-95"
+          className="flex flex-1 flex-col items-center gap-4 rounded-3xl bg-brand-amber px-10 py-16 text-charcoal shadow-lg transition-transform active:scale-95"
         >
-          {t(locale, "choice.takeaway")}
+          <span aria-hidden="true" className="text-6xl">
+            🥡
+          </span>
+          <span className="text-2xl font-bold uppercase tracking-wide sm:text-3xl">
+            {t(locale, "choice.takeaway")}
+          </span>
         </button>
       </div>
     </div>

@@ -3,6 +3,18 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+
+  /* Burger Palace brand tokens (kiosk + KDS redesign). This is a FIXED
+     palette — the kiosk and KDS are locked to one look regardless of the
+     device's light/dark setting, so nothing below participates in the
+     prefers-color-scheme swap further down (that swap only affects the
+     generic --background/--foreground pair used by admin/marketing pages). */
+  --brand-cream: #faf7f2;
+  --brand-cream-dim: #f1ebe0;
+  --brand-charcoal: #17140f;
+  --brand-charcoal-2: #221c15;
+  --brand-amber: #f59e0b;
+  --brand-amber-dark: #b45309;
 }
 
 @theme inline {
@@ -10,6 +22,15 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-anton);
+
+  /* Utilities generated: bg-cream, text-cream, bg-charcoal, text-charcoal-2 … */
+  --color-cream: var(--brand-cream);
+  --color-cream-dim: var(--brand-cream-dim);
+  --color-charcoal: var(--brand-charcoal);
+  --color-charcoal-2: var(--brand-charcoal-2);
+  --color-brand-amber: var(--brand-amber);
+  --color-brand-amber-dark: var(--brand-amber-dark);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -23,4 +44,33 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Kiosk + KDS basket bottom-sheet slide-up animation. Plain CSS keyframes —
+   Tailwind v4 ships no slide-in utility and this is the only place it's
+   needed. */
+@keyframes basket-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.animate-basket-sheet-in {
+  animation: basket-sheet-in 220ms ease-out;
+}
+
+@keyframes basket-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-basket-scrim-in {
+  animation: basket-scrim-in 220ms ease-out;
 }

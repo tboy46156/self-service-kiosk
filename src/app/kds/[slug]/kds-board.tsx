@@ -222,20 +222,31 @@ export function KdsBoard({ restaurantId, restaurantName, client }: KdsBoardProps
   }
 
   const grouped = groupOrdersByColumn(orders);
+  const openCount = grouped.nye.length + grouped.iGang.length + grouped.klar.length;
 
   return (
     <div
       onPointerDown={unlockAudio}
-      className="flex min-h-screen flex-col bg-zinc-950 text-white"
+      className="flex min-h-screen flex-col bg-charcoal text-cream"
     >
       <audio ref={audioRef} src="/kds-beep.wav" preload="auto" />
 
-      <header className="flex items-center justify-between border-b border-zinc-800 px-6 py-4">
-        <h1 className="text-2xl font-bold">{restaurantName} — Køkken</h1>
+      <header className="flex items-center justify-between border-b border-white/10 bg-charcoal-2 px-6 py-4">
+        <div className="flex items-baseline gap-4">
+          <h1 className="font-display text-2xl uppercase tracking-tight sm:text-3xl">
+            {restaurantName} — Køkken
+          </h1>
+          <span
+            data-testid="open-order-count"
+            className="rounded-full bg-white/10 px-4 py-1 text-lg font-bold text-brand-amber"
+          >
+            {openCount} åbne
+          </span>
+        </div>
         {!audioUnlocked && (
           <span
             data-testid="audio-muted-indicator"
-            className="rounded-full bg-zinc-800 px-4 py-2 text-sm font-medium text-zinc-300"
+            className="rounded-full bg-white/10 px-4 py-2 text-sm font-medium text-cream-dim"
           >
             🔇 Tryk et sted for at aktivere lyd
           </span>
@@ -253,7 +264,7 @@ export function KdsBoard({ restaurantId, restaurantName, client }: KdsBoardProps
       )}
 
       {loading ? (
-        <p className="p-8 text-xl text-zinc-400">Indlæser bestillinger …</p>
+        <p className="p-8 text-xl text-cream-dim">Indlæser bestillinger …</p>
       ) : (
         <div className="grid flex-1 grid-cols-1 gap-4 p-4 sm:grid-cols-3">
           <Column
@@ -295,10 +306,10 @@ function Column({ testId, title, orders, nowMs, onAdvance }: ColumnProps) {
   return (
     <section
       data-testid={testId}
-      className="flex flex-col gap-3 rounded-2xl bg-zinc-900 p-4"
+      className="flex flex-col gap-3 rounded-2xl bg-charcoal-2 p-4"
     >
-      <h2 className="text-xl font-bold text-zinc-200">
-        {title} <span className="text-zinc-500">({orders.length})</span>
+      <h2 className="font-display text-xl uppercase tracking-tight text-cream-dim">
+        {title} <span className="text-cream-dim/60">({orders.length})</span>
       </h2>
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto">
         {orders.map((order) => (
@@ -315,49 +326,67 @@ type OrderCardProps = {
   onAdvance: (order: KitchenOrder) => void;
 };
 
+// Age thresholds (design brief: normal → orange at ~5 min → red at ~10 min),
+// computed from the same ticking `nowMs` the mm:ss age label already uses —
+// no new data or logic, purely a presentational bucket on top of it.
+const AGE_WARNING_MS = 5 * 60 * 1000;
+const AGE_CRITICAL_MS = 10 * 60 * 1000;
+
+function ageHeaderClasses(createdAt: string, nowMs: number): string {
+  const elapsedMs = nowMs - Date.parse(createdAt);
+  if (elapsedMs >= AGE_CRITICAL_MS) return "bg-red-600 text-white";
+  if (elapsedMs >= AGE_WARNING_MS) return "bg-orange-500 text-charcoal";
+  return "bg-white/10 text-brand-amber";
+}
+
 function OrderCard({ order, nowMs, onAdvance }: OrderCardProps) {
   return (
     <button
       type="button"
       data-testid="order-card"
       onClick={() => onAdvance(order)}
-      className="flex flex-col gap-3 rounded-2xl border border-zinc-700 bg-zinc-800 p-5 text-left active:scale-[0.98]"
+      className="flex flex-col overflow-hidden rounded-2xl bg-charcoal text-left shadow-lg ring-1 ring-white/10 active:scale-[0.98]"
     >
-      <div className="flex items-center justify-between">
-        <span data-testid="order-number" className="text-4xl font-black tabular-nums">
+      <div
+        className={`flex items-center justify-between px-5 py-3 ${ageHeaderClasses(order.createdAt, nowMs)}`}
+      >
+        <span data-testid="order-number" className="font-display text-4xl tracking-tight tabular-nums">
           #{order.orderNumber}
         </span>
-        <span
-          data-testid="order-age"
-          className="rounded-full bg-zinc-700 px-3 py-1 text-lg font-semibold tabular-nums text-amber-400"
-        >
+        <span data-testid="order-age" className="text-xl font-bold tabular-nums">
           {formatOrderAge(order.createdAt, nowMs)}
         </span>
       </div>
 
-      <span className="w-fit rounded-full bg-amber-500 px-3 py-1 text-sm font-semibold text-zinc-950">
-        {ORDER_TYPE_LABEL_DA[order.type]}
-      </span>
+      <div className="flex flex-col gap-3 p-5">
+        <span className="w-fit rounded-full bg-brand-amber px-3 py-1 text-sm font-bold text-charcoal">
+          {ORDER_TYPE_LABEL_DA[order.type]}
+        </span>
 
-      <ul className="flex flex-col gap-2">
-        {order.lines.map((line) => {
-          const modifications = formatLineModificationsDa(line.modifications);
-          return (
-            <li key={line.id} className="text-lg">
-              <span className="font-semibold">
-                {line.quantity}× {line.nameDa}
-              </span>
-              {modifications.length > 0 && (
-                <ul className="pl-4 text-base text-zinc-400">
-                  {modifications.map((text, index) => (
-                    <li key={index}>{text}</li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+        <ul className="flex flex-col gap-2">
+          {order.lines.map((line) => {
+            const modifications = formatLineModificationsDa(line.modifications);
+            return (
+              <li key={line.id} className="text-lg">
+                <span className="font-semibold">
+                  {line.quantity}× {line.nameDa}
+                </span>
+                {modifications.length > 0 && (
+                  <ul className="pl-4 text-base text-cream-dim/70">
+                    {modifications.map((text, index) => (
+                      <li key={index}>{text}</li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+
+        <span className="mt-2 self-end rounded-xl bg-white/10 px-5 py-3 text-base font-bold uppercase tracking-wide text-cream">
+          Tryk for at rykke videre →
+        </span>
+      </div>
     </button>
   );
 }

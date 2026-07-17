@@ -13,7 +13,7 @@ export function StartCta({ slug }: { slug: string }) {
   return (
     <Link
       href={`/kiosk/${slug}/vaelg`}
-      className="rounded-3xl bg-amber-500 px-16 py-10 text-3xl font-semibold text-zinc-950 transition-transform active:scale-95 sm:text-4xl"
+      className="rounded-full bg-brand-amber px-20 py-10 text-3xl font-bold text-charcoal uppercase tracking-wide shadow-[0_8px_0_0_var(--brand-amber-dark)] transition-transform active:translate-y-1 active:shadow-[0_2px_0_0_var(--brand-amber-dark)] sm:text-4xl"
     >
       {t(locale, "start.cta")}
     </Link>
